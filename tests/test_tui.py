@@ -57,6 +57,7 @@ class Term:
         self.pump(1.0)
 
     def pump(self, t=0.25):
+        got = False
         end = time.time() + t
         while time.time() < end:
             r, _w, _x = select.select([self.fd], [], [], 0.02)
@@ -68,15 +69,21 @@ class Term:
                 if not data:
                     break
                 self.stream.feed(data)
+                got = True
         if self.exited is None:
             pid, status = os.waitpid(self.pid, os.WNOHANG)
             if pid:
                 self.exited = status
+        return got
 
     def keys(self, *seq, wait=0.25):
         for s in seq:
             os.write(self.fd, s.encode("utf-8"))
-            self.pump(wait)
+            answered = self.pump(wait)
+            # a slow machine: Esc and a key sent too early after it are read as one Alt+key
+            end = time.time() + 2
+            while not answered and self.exited is None and time.time() < end:
+                answered = self.pump(0.05)
         return self
 
     def text(self):
@@ -310,7 +317,10 @@ def test_screens_in_every_language_and_size(term, tmp_path, books_dir, lang, tit
     t.keys(ENTER, ESC)
     t.wait_for(title)
     t.keys(F10, *[RIGHT] * 5, wait=0.05)
-    t.keys(ESC, ESC, F1, ESC, F4, DOWN, ESC, F5, ESC, ENTER, RIGHT, "\t", ESC, "g", ESC, ESC, wait=0.1)
+    t.keys(ESC, F1, ESC, F4, DOWN, ESC, F5, ESC, wait=0.1)
+    t.keys("tale", ENTER, RIGHT, "\t", ESC, "g", ESC, ESC, wait=0.1)
+    if title not in t.text().split("\n")[0] or "└" in t.text():
+        t.keys(ESC)         # everything fits on one page: "Mark the book as finished?"
     assert t.alive()
     t.quit()
 
