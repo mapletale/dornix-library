@@ -65,6 +65,8 @@ on Windows.
 
 ![The card](docs/card.png)
 
+![Facts from the internet](docs/online.png)
+
 ## Keys
 
 | Key | In the list | Key | In a book |

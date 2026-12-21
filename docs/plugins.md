@@ -28,7 +28,7 @@ NAME = "My catalogue"
 
 
 def search(query, fetch):
-    """query: {"title": ..., "author": ..., "isbn": ...}; empty strings if unknown."""
+    """query: {"title": ..., "author": ..., "isbn": ..., "year": ...}; empty if unknown."""
     answer = fetch.json("https://example.org/api/books", {"q": query["title"]})
     return [{
         "title": b["name"],

@@ -51,7 +51,8 @@ def test_fantlab():
             {"work_id": "3104", "rusname": "Солярис", "name": "Solaris", "all_autor_rusname": "Станислав Лем", "year": 1961}],
         "https://api.fantlab.ru/work/3104/extended": {
             "work_description": "[b]Океан[/b] планеты.<br>Он думает.", "authors": [{"name": "Станислав Лем"}],
-            "classificatory": {"genre_group": [{"label": "Жанры", "genre": [{"label": "Фантастика"}]}]},
+            "classificatory": {"genre_group": [{"label": "Жанры/поджанры", "genre": [{"label": "Фантастика"}]},
+                                               {"label": "Возраст", "genre": [{"label": "Любой"}]}]},
             "work_root_saga": [{"work_name": "Цикл Лема", "work_type": "Цикл"}]}})
     source = by_name("FantLab")
     found = sources.tidy(source.search(QUERY, fetch)[0], source)
@@ -101,3 +102,27 @@ def test_one_bad_source_does_not_spoil_the_others():
 def test_only_web_addresses(tmp_path):
     with pytest.raises(sources.SourceError):
         sources.Fetch({})("file:///etc/passwd")
+
+
+def test_same_title_and_author_first():
+    found = [{"title": "About Solaris", "authors": ["Someone"]}, {"title": "Solaris", "authors": ["Someone"]},
+             {"title": "Solaris. Eden", "authors": ["S. Lem"]}, {"title": "SOLARIS", "authors": ["Lem Stanis\u0142aw"]}]
+    j = sources.Job([(types.SimpleNamespace(NAME="x"), lambda: found)], QUERY)
+    while not j.done():
+        time.sleep(0.01)
+    assert [f["title"] for f in j.results] == ["SOLARIS", "Solaris. Eden", "Solaris", "About Solaris"]
+
+
+def test_a_dropped_connection_is_tried_again(monkeypatch):
+    calls = []
+
+    def urlopen(req, timeout):
+        calls.append(req)
+        raise ConnectionResetError(104, "reset")
+    monkeypatch.setattr(sources.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(sources.time, "sleep", lambda s: None)
+    with pytest.raises(sources.SourceError):
+        sources.Fetch({})("https://example.org")
+    assert len(calls) == 2
+    # no names, addresses or libraries in the request
+    assert "@" not in calls[0].get_header("User-agent")

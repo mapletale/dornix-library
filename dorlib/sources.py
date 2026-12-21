@@ -18,6 +18,7 @@ import json
 import os
 import re
 import threading
+import time
 import traceback
 import types
 import urllib.error
@@ -26,11 +27,12 @@ import urllib.request
 
 from . import __version__, config
 from .i18n import N_
+from .query import fold
 
 TEXTS = ("title", "series", "number", "year", "lang", "publisher", "isbn", "annotation")
 LISTS = ("authors", "tags")
 MAX_ANSWER = 8 * 1024 * 1024
-MAX_TAGS = 10
+MAX_TAGS = 6
 
 
 class SourceError(Exception):
@@ -40,7 +42,7 @@ class SourceError(Exception):
 class Fetch:
     """fetch(url, params) -> bytes; fetch.json(url, params) -> parsed answer."""
 
-    def __init__(self, cfg, timeout=15):
+    def __init__(self, cfg, timeout=10):
         self.cfg = cfg
         self.timeout = timeout
 
@@ -52,8 +54,7 @@ class Fetch:
         req = urllib.request.Request(url, headers={
             "User-Agent": "DornixLibrary/%s" % __version__, "Accept": "application/json, */*"})
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
-                return r.read(MAX_ANSWER)
+            return self._read(req)
         except urllib.error.HTTPError as e:
             if e.code == 404:
                 raise SourceError(N_("nothing was found"))
@@ -62,6 +63,19 @@ class Fetch:
             raise SourceError("HTTP %d" % e.code)
         except (urllib.error.URLError, OSError) as e:
             raise SourceError(str(getattr(e, "reason", None) or e))
+
+    def _read(self, req, again=True):
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                return r.read(MAX_ANSWER)
+        except urllib.error.HTTPError:
+            raise
+        except (urllib.error.URLError, OSError) as e:
+            # busy sites drop a connection now and then
+            if again and isinstance(getattr(e, "reason", e), ConnectionError):
+                time.sleep(1)
+                return self._read(req, False)
+            raise
 
     def json(self, url, params=None):
         try:
@@ -95,7 +109,7 @@ def _ol_search(query, fetch):
             "lang": one["language"], "publisher": one["publisher"], "isbn": one["isbn"] or query["isbn"],
             # subjects such as "nyt:..." or "Accessible book" are marks of the site
             "tags": [s for s in d.get("subject") or [] if ":" not in s and "=" not in s
-                     and s.lower() not in ("accessible book", "protected daisy", "in library", "fiction")],
+                     and not s.lower().startswith("open library") and s.lower() not in ("accessible book", "protected daisy", "in library", "fiction")],
             "key": d.get("key")})
     return out
 
@@ -135,6 +149,9 @@ def _fl_details(facts, fetch):
     facts["authors"] = people or facts.get("authors")
     tags = []
     for group in (d.get("classificatory") or {}).get("genre_group") or []:
+        # the other groups describe the plot, the place and the age of the reader
+        if not str(group.get("label")).startswith("\u0416\u0430\u043d\u0440"):
+            continue
         for g in group.get("genre") or []:
             tags.append(g.get("label"))
     facts["tags"] = tags
@@ -239,13 +256,18 @@ def _failure(e):
     return "%s: %s" % (type(e).__name__, e)
 
 
+def _words(text):
+    return {w for w in re.findall(r"\w+", fold(text)) if len(w) > 1}
+
+
 class Job:
     """Work in the background: the sources are asked at the same time, the program stays alive.
 
     After done(): results, errors [(source name, reason)]."""
 
-    def __init__(self, calls):
+    def __init__(self, calls, query=None):
         """calls: [(source, function without arguments that returns a list of facts)]"""
+        self._query = query
         self._lock = threading.Lock()
         self._found = [[] for _c in calls]
         self.errors = []
@@ -271,15 +293,23 @@ class Job:
 
     @property
     def results(self):
-        """The best of every source first."""
+        """The best of every source first; before them the same title and the same author."""
         with self._lock:
             longest = max([len(f) for f in self._found] or [0])
-            return [f[i] for i in range(longest) for f in self._found if i < len(f)]
+            out = [f[i] for i in range(longest) for f in self._found if i < len(f)]
+        return sorted(out, key=self._distance) if self._query else out
+
+    def _distance(self, facts):
+        title, author = _words(self._query["title"]), _words(self._query["author"])
+        people = [_words(a) for a in facts["authors"]]
+        return ((title != _words(facts["title"])) + (not title <= _words(facts["title"]))
+                + 2 * (bool(author) and not any(author & p for p in people)),
+                facts["year"] != self._query.get("year"))
 
 
 def search(sources, query, cfg):
     fetch = Fetch(cfg)
-    return Job([(s, lambda s=s: s.search(dict(query), fetch)) for s in sources])
+    return Job([(s, lambda s=s: s.search(dict(query), fetch)) for s in sources], query)
 
 
 def details(sources, facts, cfg):

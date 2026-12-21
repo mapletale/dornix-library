@@ -398,6 +398,12 @@ def test_find_facts_online(term, tmp_path, books_dir):
     rec = records(tmp_path)["The Tale"]
     assert rec["tags"] == ["Magic", "Dragons"]
     assert "publisher" not in rec["edits"]          # what was filled in is not replaced without asking
+    # a site that hangs does not hold up the others
+    (plugins / "slow.py").write_text("import time\ndef search(query, fetch): time.sleep(60)\n")
+    t.keys("\x04")
+    t.wait_for("slow: no answer", 10)
+    t.keys(ESC)
+    (plugins / "slow.py").unlink()
     t.keys(ESC, "locked", "\x04")
     t.wait_for("Nothing was found")
     t.keys(ESC, ESC)
@@ -444,6 +450,7 @@ def test_book_that_cannot_be_read_here(term, tmp_path):
     t.keys(ENTER)
     t.wait_for("Solaris")
     t.keys(ENTER)
-    t.wait_for("cannot be read here yet")
+    # macOS always has a program for it; the tests have no desktop on Linux
+    t.wait_for("PDF is opened in another program" if sys.platform == "darwin" else "cannot be read here yet")
     t.keys(ESC)
     t.quit()

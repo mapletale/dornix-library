@@ -1,11 +1,14 @@
 """The dialogs for finding facts about books on the internet."""
 
+import time
+
 from . import config, library, sources
 from .card import FIELDS, shown
-from .i18n import _
+from .i18n import _, N_
 from .textutil import display_width
 from .ui import clip
 
+PATIENCE = 5                # seconds to wait for the other sites when something is found
 LABELS = dict(FIELDS)
 FOUND = ("title", "authors", "series", "number", "year", "lang", "publisher", "isbn", "tags", "annotation")
 
@@ -48,8 +51,10 @@ class Finder:
         return changed
 
     def _wait(self, job, title):
-        """Wait for the answers; Esc cancels. Return the job or None."""
-        while not job.done():
+        """Wait for the answers; Esc cancels. Return the job or None.
+        A slow site does not hold up what the others have found."""
+        start = time.monotonic()
+        while not job.done() and not (job.results and time.monotonic() - start > PATIENCE):
             self.ui.background()
             text = _("Asking: %s") % ", ".join(job.left)
             y, x, h, w = self.ui.centered_box(5, max(40, display_width(text) + 6))
@@ -59,13 +64,14 @@ class Finder:
             self.ui.refresh()
             if self.app.keys.read(150) == "Esc":
                 return None
+        job.late = list(job.left)
         return job
 
     def _book(self, rec, head, many):
         """1 if the card was changed, 0 if not, None to stop."""
         authors = library.value(rec, "authors")
         query = {"title": library.value(rec, "title"), "author": authors[0] if authors else "",
-                 "isbn": library.value(rec, "isbn")}
+                 "isbn": library.value(rec, "isbn"), "year": library.value(rec, "year")}
         while True:
             job = self._wait(sources.search(self.sources, query, self.app.cfg), head)
             if job is None:
@@ -83,6 +89,8 @@ class Finder:
                 full = self._wait(full, head) if full else None
                 if full and full.results:
                     facts = full.results[0]
+                elif full and full.errors:
+                    self.app.message(_("The annotation did not arrive: %s") % _(full.errors[0][1]), error=True)
                 if self._compare(rec, facts):
                     return 1
 
@@ -97,8 +105,9 @@ class Finder:
         n = len(items)
         extra = [(_("Change the search..."), "dir")] + ([(_("Leave this book as it is"), "dir")] if many else [])
         hint = _("Enter - look closer, Esc - back")
-        if job.errors:
-            hint = _cut("; ".join("%s: %s" % (s, _(why)) for s, why in job.errors), W - 14)
+        problems = job.errors + [(name, N_("no answer")) for name in job.late]
+        if problems:
+            hint = _cut("; ".join("%s: %s" % (s, _(why)) for s, why in problems), W - 14)
         elif not n:
             hint = _("Nothing was found")
         i = self.ui.choose("%s: %s" % (head, _cut(query["title"], 40)), items + extra, 0, hint=hint)

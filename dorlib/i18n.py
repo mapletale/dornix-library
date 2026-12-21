@@ -27,6 +27,8 @@ def N_(s):
 
 
 RU = {
+    'no answer': 'нет ответа',
+    'The annotation did not arrive: %s': 'Аннотация не пришла: %s',
     '%s is opened in another program':
         '%s открыта в другой программе',
     '&Book panel':
@@ -379,6 +381,8 @@ RU = {
 }
 
 FR = {
+    'no answer': 'pas de réponse',
+    'The annotation did not arrive: %s': "L'annotation n'est pas arrivée : %s",
     '%s is opened in another program':
         '%s est ouvert dans un autre programme',
     '&Book panel':
