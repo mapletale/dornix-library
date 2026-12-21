@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        os: [ubuntu-24.04, windows-latest]
         python: ["3.9", "3.10", "3.11", "3.12", "3.13"]
         include:
           - os: ubuntu-22.04
@@ -43,3 +43,37 @@ jobs:
           dorli --version
           dorlib --version
           python -c "import curses, sqlite3, dorlib.app; print('curses ok')"
+
+  # GitHub often has no free Mac for five jobs at once, so one Mac checks all the versions in turn.
+  macos:
+    name: macos-latest / Python 3.9 - 3.13
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: |
+            3.9
+            3.10
+            3.11
+            3.12
+            3.13
+      - name: All the checks for every version
+        run: |
+          check() {
+            python$1 -m venv "$RUNNER_TEMP/$1" && . "$RUNNER_TEMP/$1/bin/activate" &&
+            python -m pip install -q --upgrade pip &&
+            python -m pip install -q . pytest pytest-xdist pyte pyflakes &&
+            python --version && python -m pyflakes dorlib tests &&
+            python -m pytest -v -rP -n auto tests &&
+            dorli --version && dorlib --version &&
+            python -c "import curses, sqlite3, dorlib.app; print('curses ok')"
+          }
+          failed=""
+          for v in 3.9 3.10 3.11 3.12 3.13; do
+            echo "::group::Python $v"
+            (check $v) || failed="$failed $v"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then echo "::error::failed:$failed"; exit 1; fi
