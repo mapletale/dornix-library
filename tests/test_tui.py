@@ -1,0 +1,344 @@
+"""End-to-end checks: a real dorlib process in a pseudo-terminal, the screen parsed by pyte.
+
+Windows has no pseudo-terminal, so these tests are skipped there.
+"""
+
+import os
+import select
+import struct
+import sys
+import time
+
+import pytest
+
+pytest.importorskip("pyte")
+if sys.platform == "win32":
+    pytest.skip("no pty on Windows", allow_module_level=True)
+
+import fcntl  # noqa: E402
+import pty  # noqa: E402
+import termios  # noqa: E402
+
+from screen import ByteStream, Screen  # noqa: E402
+from samples import LONG, epub, fb2, zbytes  # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+F1, F2, F3, F4 = "\x1bOP", "\x1bOQ", "\x1bOR", "\x1bOS"
+F5, F6, F7, F8, F9, F10 = ("\x1b[%d~" % n for n in (15, 17, 18, 19, 20, 21))
+RIGHT, LEFT, INS, DEL = "\x1b[C", "\x1b[D", "\x1b[2~", "\x1b[3~"
+ESC, ENTER, DOWN, UP, HOME, END = "\x1b", "\r", "\x1b[B", "\x1b[A", "\x1b[H", "\x1b[F"
+ALT_X = "\x1bx"
+
+
+class Term:
+    def __init__(self, tmp_path, args, rows=24, cols=80, lang="en", term="xterm-256color", cfg=None):
+        self.rows, self.cols = rows, cols
+        cfgdir = tmp_path / "cfg" / "dorlib"
+        cfgdir.mkdir(parents=True, exist_ok=True)
+        conf = {"language": lang, "mouse": True}
+        conf.update(cfg or {})
+        import json
+        (cfgdir / "config.json").write_text(json.dumps(conf), encoding="utf-8")
+        env = dict(os.environ, TERM=term, LANG="C.UTF-8", LC_ALL="C.UTF-8",
+                   XDG_CONFIG_HOME=str(tmp_path / "cfg"), XDG_STATE_HOME=str(tmp_path / "state"),
+                   XDG_DATA_HOME=str(tmp_path / "data"), XDG_CACHE_HOME=str(tmp_path / "cache"), PYTHONPATH=ROOT, DORLIB_DEBUG="1",
+                   ESCDELAY="25")
+        env.pop("WAYLAND_DISPLAY", None)
+        env.pop("DISPLAY", None)
+        self.pid, self.fd = pty.fork()
+        if self.pid == 0:
+            os.chdir(str(tmp_path))
+            os.execve(sys.executable, [sys.executable, "-m", "dorlib"] + [str(a) for a in args], env)
+        fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+        self.screen = Screen(cols, rows)
+        self.stream = ByteStream(self.screen)
+        self.exited = None
+        self.pump(1.0)
+
+    def pump(self, t=0.25):
+        end = time.time() + t
+        while time.time() < end:
+            r, _w, _x = select.select([self.fd], [], [], 0.02)
+            if r:
+                try:
+                    data = os.read(self.fd, 65536)
+                except OSError:
+                    break
+                if not data:
+                    break
+                self.stream.feed(data)
+        if self.exited is None:
+            pid, status = os.waitpid(self.pid, os.WNOHANG)
+            if pid:
+                self.exited = status
+
+    def keys(self, *seq, wait=0.25):
+        for s in seq:
+            os.write(self.fd, s.encode("utf-8"))
+            self.pump(wait)
+        return self
+
+    def text(self):
+        return "\n".join(line.rstrip() for line in self.screen.display)
+
+    def wait_for(self, needle, timeout=5.0):
+        end = time.time() + timeout
+        while time.time() < end:
+            if needle in self.text():
+                return True
+            self.pump(0.1)
+        raise AssertionError("%r not on screen:\n%s" % (needle, self.text()))
+
+    def alive(self):
+        self.pump(0.05)
+        return self.exited is None
+
+    def quit(self):
+        if self.exited is None:
+            self.keys(ALT_X, wait=0.2)
+        end = time.time() + 5
+        while self.exited is None and time.time() < end:
+            self.pump(0.1)
+        if self.exited is None:
+            os.kill(self.pid, 9)
+            os.waitpid(self.pid, 0)
+            raise AssertionError("dorlib did not exit:\n" + self.text())
+        os.close(self.fd)
+        assert os.WIFEXITED(self.exited) and os.WEXITSTATUS(self.exited) == 0, self.exited
+
+
+@pytest.fixture
+def term(tmp_path):
+    made = []
+
+    def start(*args, **kw):
+        t = Term(tmp_path, list(args), **kw)
+        made.append(t)
+        return t
+    yield start
+    for t in made:
+        if t.exited is None:
+            try:
+                os.kill(t.pid, 9)
+                os.waitpid(t.pid, 0)
+            except OSError:
+                pass
+
+
+@pytest.fixture
+def books_dir(tmp_path):
+    d = tmp_path / "books"
+    d.mkdir()
+    (d / "p.fb2").write_bytes(fb2(text="</p><p>".join([LONG] * 40)))
+    (d / "t.epub").write_bytes(epub())
+    (d / "drm.epub").write_bytes(epub("Locked", drm=True))
+    (d / "bad.epub").write_bytes(b"PK\x03\x04")
+    (d / "Лем С. - Солярис.txt").write_bytes(("Глава 1\n\n" + (LONG + "\n") * 9).encode("cp866"))
+    return d
+
+
+def start_scanned(term, books_dir, **kw):
+    t = term(books_dir, **kw)
+    t.wait_for("Scanning finished")
+    t.wait_for("New books: 4")
+    t.keys(ENTER)
+    t.wait_for("bad.epub")
+    t.keys(ESC)
+    t.wait_for("1 of 4")
+    return t
+
+
+def cards(tmp_path):
+    import json
+    out = {}
+    for f in (tmp_path / "data" / "dorlib" / "books").glob("*.json"):
+        rec = json.loads(f.read_text(encoding="utf-8"))
+        out[rec["meta"]["title"]] = rec
+    return out
+
+
+def test_first_scan_through_the_dialogs(term, tmp_path, books_dir):
+    t = term()
+    t.wait_for("The library is empty")
+    t.keys(F2)
+    t.wait_for("choose this folder")
+    t.keys(str(books_dir), ENTER, ENTER)
+    t.wait_for("Take text files too")
+    t.keys("y")
+    t.wait_for("New books: 4")
+    t.keys(ENTER, ESC)
+    t.wait_for("Пушкин Алек")
+    t.wait_for("Солярис")
+    t.quit()
+
+
+def test_filter_card_status_and_restart(term, tmp_path, books_dir):
+    t = start_scanned(term, books_dir)
+    t.keys("пов")
+    t.wait_for("1 of 1")
+    t.keys(F4)
+    t.wait_for("5-02-000000-1")
+    t.keys(ENTER, "Мои повести", ENTER)
+    t.wait_for("* Title")
+    t.wait_for("Мои повести")
+    t.keys(ESC, ESC)
+    t.wait_for("of 4")
+    t.keys(F6)
+    t.wait_for("On hold")
+    t.keys(DOWN, DOWN, DOWN, ENTER)
+    t.wait_for("On hold")
+    t.quit()
+    assert cards(tmp_path)["Повести"]["edits"] == {"title": "Мои повести"}
+    assert cards(tmp_path)["Повести"]["status"] == "paused"
+    t = term()
+    t.wait_for("Мои повести")
+    t.quit()
+
+
+def test_read_and_continue(term, tmp_path, books_dir):
+    t = start_scanned(term, books_dir)
+    t.keys("пов", ENTER)
+    t.wait_for("Page 1 of")
+    t.keys(RIGHT, RIGHT, RIGHT, RIGHT)
+    t.wait_for("Page 5 of")
+    page = [l for l in t.text().split("\n")[2:-2] if l.strip()][0]
+    t.keys(ESC)
+    t.wait_for("Reading")
+    rec = cards(tmp_path)["Повести"]
+    assert rec["status"] == "reading" and 0 < rec["position"]["percent"] < 100 and rec["position"]["exact"]
+    t.quit()
+    (books_dir / "p.fb2").rename(books_dir / "moved.fb2")
+    t = term(books_dir)
+    t.wait_for("Moved, copied or updated: 1")
+    t.keys(ENTER, ESC, F9)
+    t.wait_for("Continue reading")
+    t.keys(ENTER)
+    t.wait_for("Page 5 of")
+    t.wait_for(page.strip())
+    t.keys("/", "короткий", ENTER)
+    t.wait_for("Not found")
+    t.keys(ENTER, "/", "карты", ENTER, "n", "N", "\t")
+    t.wait_for("Contents")
+    t.keys(ESC, END, ESC)
+    t.wait_for("Mark the book as finished")
+    t.keys("y")
+    t.wait_for("Finished")
+    t.quit()
+    assert cards(tmp_path)["Повести"]["status"] == "finished"
+
+
+def test_place_is_saved_when_the_terminal_closes(term, tmp_path, books_dir):
+    import signal
+    t = start_scanned(term, books_dir)
+    t.keys("пов", ENTER, RIGHT, RIGHT, RIGHT)
+    os.kill(t.pid, signal.SIGHUP)
+    t.pump(1.0)
+    assert t.exited is not None
+    assert cards(tmp_path)["Повести"]["position"]["percent"] > 0
+
+
+def test_one_book_from_the_command_line(term, tmp_path, books_dir):
+    t = term(books_dir / "t.epub")
+    t.wait_for("Page 1 of")
+    t.wait_for("The Tale")
+    t.keys(ESC)
+    t.wait_for("1 of 1")
+    t.quit()
+
+
+def test_marked_books_drm_remove_restore(term, tmp_path, books_dir):
+    t = start_scanned(term, books_dir)
+    t.keys("locked", ENTER)
+    t.wait_for("protected (DRM)")
+    t.keys(ENTER, ESC, "\x01", F4)
+    t.wait_for("Card: 4 books")
+    t.wait_for("<different>")
+    t.keys(*[DOWN] * 11, ENTER, "a; b", ENTER)
+    t.wait_for("a; b")
+    t.keys(ESC, ESC)
+    assert all(r["tags"] == ["a", "b"] for r in cards(tmp_path).values())
+    t.keys("solaris", ESC, "соляр", F8)
+    t.wait_for("The file stays on the disk")
+    t.keys("y", ESC)
+    t.wait_for("of 3")
+    assert len(list(books_dir.iterdir())) == 5
+    t.keys("\x1bl", "r")
+    t.wait_for("Removed books")
+    t.keys(ENTER)
+    t.wait_for("of 4")
+    t.quit()
+
+
+def test_delete_file_asks_first(term, tmp_path, books_dir):
+    (books_dir / "two.zip").write_bytes(zbytes({"a.fb2": fb2("AAA"), "b.fb2": fb2("BBB")}))
+    t = term(books_dir)
+    t.wait_for("New books: 6")
+    t.keys(ENTER, ESC, "aaa", "\x1bb", "d")
+    t.wait_for("archive with other books")
+    t.keys(ENTER, ESC, "tale", "\x1bb", "d")
+    t.wait_for("deleted for good")
+    t.keys(ENTER)                                   # the default answer is No
+    assert (books_dir / "t.epub").exists()
+    t.keys("\x1bb", "d", "y")
+    t.wait_for("The file is deleted")
+    assert not (books_dir / "t.epub").exists()
+    t.quit()
+
+
+def test_changed_file_question(term, tmp_path, books_dir):
+    t = start_scanned(term, books_dir)
+    (books_dir / "p.fb2").write_bytes(fb2("Повести", text="Новый текст."))
+    t.keys(F2)
+    t.wait_for("The file has changed")
+    t.keys("s")
+    t.wait_for("Scanning finished")
+    t.keys(ENTER, ESC, "пов", ENTER, RIGHT)
+    t.wait_for("Новый текст.")
+    t.keys(ESC)
+    t.wait_for("Mark the book as finished")
+    t.keys("n")
+    t.quit()
+
+
+@pytest.mark.parametrize("lang,title", [("en", "Library"), ("ru", "Библиотека"), ("fr", "Bibliothèque")])
+@pytest.mark.parametrize("size", [(24, 80), (12, 40), (6, 24), (50, 200)])
+def test_screens_in_every_language_and_size(term, tmp_path, books_dir, lang, title, size):
+    t = term(books_dir, lang=lang, rows=size[0], cols=size[1])
+    t.keys(ENTER, ESC)
+    t.wait_for(title)
+    t.keys(F10, *[RIGHT] * 5, wait=0.05)
+    t.keys(ESC, ESC, F1, ESC, F4, DOWN, ESC, F5, ESC, ENTER, RIGHT, "\t", ESC, "g", ESC, ESC, wait=0.1)
+    assert t.alive()
+    t.quit()
+
+
+@pytest.mark.parametrize("termname", ["xterm", "vt100", "linux", "screen-256color", "tmux-256color"])
+@pytest.mark.parametrize("theme", ["modern", "lexicon", "light", "terminal"])
+def test_terminal_types_and_themes(term, tmp_path, books_dir, termname, theme):
+    t = term(books_dir, term=termname, cfg={"theme": theme})
+    t.wait_for("New books: 4")
+    t.keys(ENTER, ESC, ESC, "пов", ENTER, RIGHT, ESC, wait=0.15)
+    t.wait_for("Пушкин Алек")
+    if theme != "terminal" and termname != "vt100":
+        # every cell is painted in the colors of the theme
+        assert not [1 for row in range(t.rows) for x in range(t.cols)
+                    if t.screen.buffer[row][x].bg == "default" and not t.screen.buffer[row][x].reverse]
+    t.quit()
+
+
+def test_resize_keeps_the_page(term, tmp_path, books_dir):
+    import signal
+    t = start_scanned(term, books_dir)
+    t.keys("пов", ENTER, RIGHT, RIGHT, RIGHT)
+    t.wait_for("Page 4 of")
+    line = t.text().split("\n")[2].strip()
+    for rows, cols in ((30, 120), (24, 80)):
+        fcntl.ioctl(t.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+        t.screen.resize(rows, cols)
+        os.kill(t.pid, signal.SIGWINCH)
+        t.pump(0.8)
+        assert " ".join(line.split()[:3]) in t.text()
+    t.wait_for("Page 4 of")
+    t.keys(ESC)
+    t.quit()

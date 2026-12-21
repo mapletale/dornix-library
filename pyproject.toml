@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dornix-library"
+dynamic = ["version"]
+description = "Dornix Library (dorlib): a console book library and reader for FB2, EPUB, DOCX, ODT, HTML, Markdown and TXT"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.8"
+authors = [{ name = "mapletale" }]
+keywords = ["books", "library", "reader", "ebook", "epub", "fb2", "terminal", "curses", "tui"]
+classifiers = [
+    "Environment :: Console :: Curses",
+    "License :: OSI Approved :: MIT License",
+    "Natural Language :: English",
+    "Natural Language :: Russian",
+    "Natural Language :: French",
+    "Programming Language :: Python :: 3",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+]
+dependencies = ["windows-curses; sys_platform == 'win32'"]
+
+[project.urls]
+Homepage = "https://github.com/mapletale/dornix-library"
+
+[project.scripts]
+dorlib = "dorlib.app:main"
+
+[tool.setuptools]
+packages = ["dorlib"]
+
+[tool.setuptools.dynamic]
+version = { attr = "dorlib.__version__" }

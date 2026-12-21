@@ -1,0 +1,96 @@
+# Dornix Library (dorlib)
+
+[![tests](https://github.com/mapletale/dornix-library/actions/workflows/tests.yml/badge.svg)](https://github.com/mapletale/dornix-library/actions/workflows/tests.yml)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+A book library and reader for the terminal. It scans your folders, keeps an editable card
+for every book and opens the book for reading, one page or a two-page spread.
+It works offline, never sends anything anywhere and never changes your book files.
+
+![The list of books](docs/list.png)
+
+## Installation
+
+```sh
+pipx install --force git+https://github.com/mapletale/dornix-library.git
+```
+
+The same command updates the program to the latest version. Start it with:
+
+```sh
+dorlib                    # the library
+dorlib book.epub          # add a book and open it
+dorlib ~/Books            # add a folder and scan it
+```
+
+Python 3.8 or newer; Linux, macOS, Windows. The only dependency is `windows-curses`, and only
+on Windows.
+
+## What it can do
+
+- **Formats:** FB2, FB2.ZIP, EPUB, DOCX, ODT, HTML, Markdown, TXT, and ZIP archives with several
+  books. Old Russian texts in Windows-1251, KOI8-R and CP866 are recognized automatically.
+- **Scanning** of folders with subfolders. The next scan reads only new and changed files.
+  Damaged files do not stop it: they are listed at the end. DRM-protected books are listed with a
+  `!` mark; the protection is not circumvented.
+- **The list** with author, title, series, format, percent read, status and rating. Type to filter,
+  press F5 or click a column title to sort.
+- **The card:** title, authors, series, year, language, publisher, ISBN, genres, annotation, tags,
+  rating, status, personal note. Your corrections are stored apart from the data of the file and
+  survive every scan. Mark several books to edit them at once.
+- **Reading:** contents, search, go to page or percent, justified lines, page width. The place is
+  remembered as a position in the text, so it survives any window size.
+- **Files that move:** a book is recognized by the SHA-256 of its contents. Moved and renamed files
+  keep their cards; identical files are shown once; a missing file is marked, and its card stays.
+- **Languages:** English, Russian and French (View, Language).
+
+![Reading](docs/reader.png)
+
+![The card](docs/card.png)
+
+## Keys
+
+| Key | In the list | Key | In a book |
+| --- | --- | --- | --- |
+| Enter | read | Right, Space, PgDn | next page |
+| letters | filter; Esc clears | Left, Backspace, PgUp | previous page |
+| F2 | scan folders | Tab | contents |
+| F3 | add a book | / and N | find, find next |
+| F4 | card | G | go to page or percent |
+| F5 | sort | J | justify |
+| F6, F7 | status, rating | + and - | page width |
+| F8 | remove from the library | 1, 2, 0 | one page, two pages, automatic |
+| F9 | continue reading | Esc | back to the list |
+| Ins, Ctrl+A | mark | | |
+| F10, Alt+X | menu, exit | | |
+
+F1 shows the full list.
+
+## Where the data is
+
+| | Linux, macOS | Windows |
+| --- | --- | --- |
+| Library | `~/.local/share/dorlib` | `%APPDATA%\dorlib\library` |
+| Settings | `~/.config/dorlib` | `%APPDATA%\dorlib` |
+
+Set `DORLIB_DATA` to keep the library in another folder. Each book has one JSON file in `books/`:
+that is all you need to copy or synchronize. `index.sqlite` is only a fast index of these files; it
+can be deleted at any time and is built again.
+
+"Remove from the library" keeps the file on the disk, and the card can be returned from
+Library, Removed books. Only Book, Delete the file from disk deletes a file, after a question.
+
+## Development
+
+```sh
+pip install . pytest pytest-xdist pyte pyflakes
+python -m pytest -n auto tests
+```
+
+The tests drive the program in a real pseudo-terminal (a real console on Windows). They run on
+Linux, macOS and Windows for every change. The interface and the book parsers come from
+[Dornix Editor](https://github.com/mapletale/dornix-editor).
+
+## License
+
+MIT, see [LICENSE](LICENSE).
