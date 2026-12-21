@@ -162,9 +162,9 @@ class UI:
             self.app.draw(show_cursor=False)
 
     def read_key(self):
-        k = self.app.keys.read()
-        while k is None:
-            k = self.app.keys.read()
+        k = None
+        while k is None:        # wake up now and then: a signal that came just before the wait
+            k = self.app.keys.read(1000)    # (the terminal was closed) must not wait for a key
         if k == "Resize":
             try:
                 curses.update_lines_cols()

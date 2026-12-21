@@ -233,7 +233,9 @@ def test_place_is_saved_when_the_terminal_closes(term, tmp_path, books_dir):
     t = start_scanned(term, books_dir)
     t.keys("пов", ENTER, RIGHT, RIGHT, RIGHT)
     os.kill(t.pid, signal.SIGHUP)
-    t.pump(1.0)
+    end = time.time() + 5
+    while t.exited is None and time.time() < end:   # the terminal closes a moment before the process ends
+        t.pump(0.1)
     assert t.exited is not None
     assert cards(tmp_path)["Повести"]["position"]["percent"] > 0
 
