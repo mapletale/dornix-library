@@ -1,4 +1,4 @@
-# Dornix Library (dorlib)
+# Dornix Library (dorli)
 
 [![tests](https://github.com/mapletale/dornix-library/actions/workflows/tests.yml/badge.svg)](https://github.com/mapletale/dornix-library/actions/workflows/tests.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -18,10 +18,12 @@ pipx install --force git+https://github.com/mapletale/dornix-library.git
 The same command updates the program to the latest version. Start it with:
 
 ```sh
-dorlib                    # the library
-dorlib book.epub          # add a book and open it
-dorlib ~/Books            # add a folder and scan it
+dorli                    # the library
+dorli book.epub          # add a book and open it
+dorli ~/Books            # add a folder and scan it
 ```
+
+`dorlib` starts it too.
 
 Python 3.8 or newer; Linux, macOS, Windows. The only dependency is `windows-curses`, and only
 on Windows.

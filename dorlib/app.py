@@ -1032,7 +1032,7 @@ class App:
         self.ui.view_text(_("Keys and commands"), help_text(get_language()))
 
     def cmd_about(self):
-        lines = ["Dornix Library (dorlib) %s" % __version__, "",
+        lines = ["Dornix Library (dorli) %s" % __version__, "",
                  _("Books: %d") % len(self.all), "",
                  _("Library: %s") % self.lib.root, _("Settings: %s") % config.config_dir()]
         if self.lib.broken:
@@ -1068,12 +1068,12 @@ def _key_label(k):
 
 def main(argv=None):
     set_language(config.load_config()["language"])
-    ap = argparse.ArgumentParser(prog="dorlib", description=_("Dornix Library - a console book library and reader."))
+    ap = argparse.ArgumentParser(prog="dorli", description=_("Dornix Library - a console book library and reader."))
     ap.add_argument("files", nargs="*", help=_("books to add (one book is opened at once) or folders to scan"))
-    ap.add_argument("-V", "--version", action="version", version="dorlib " + __version__)
+    ap.add_argument("-V", "--version", action="version", version="dorli " + __version__)
     args = ap.parse_args(argv)
     if not sys.stdin.isatty() or not sys.stdout.isatty():
-        sys.stderr.write(_("dorlib: a terminal is required\n"))
+        sys.stderr.write(_("dorli: a terminal is required\n"))
         sys.exit(1)
 
     def progress(n, total):
@@ -1084,7 +1084,7 @@ def main(argv=None):
     try:
         lib = library.Library(progress=progress)
     except (library.LibraryError, OSError, sqlite3.Error) as e:
-        sys.stderr.write("dorlib: %s\n" % e)
+        sys.stderr.write("dorli: %s\n" % e)
         sys.exit(1)
     App(args, lib).run()
 

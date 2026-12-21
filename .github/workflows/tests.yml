@@ -40,5 +40,6 @@ jobs:
         run: python -m pytest -v -rP -n auto tests
       - name: Command works after install
         run: |
+          dorli --version
           dorlib --version
           python -c "import curses, sqlite3, dorlib.app; print('curses ok')"

@@ -241,7 +241,7 @@ RU = {
     'books to add (one book is opened at once) or folders to scan':
         'книги, которые нужно добавить (одна сразу откроется), или папки для сканирования',
     'damaged file: %s': 'файл повреждён: %s',
-    'dorlib: a terminal is required\n': 'dorlib: нужен терминал\n',
+    'dorli: a terminal is required\n': 'dorli: нужен терминал\n',
     'no book inside the archive': 'в архиве нет книги',
     'no text found': 'текст не найден',
     'not a text file': 'это не текстовый файл',
@@ -470,7 +470,7 @@ FR = {
     'books to add (one book is opened at once) or folders to scan':
         "livres à ajouter (un seul livre s'ouvre aussitôt) ou dossiers à scanner",
     'damaged file: %s': 'fichier endommagé : %s',
-    'dorlib: a terminal is required\n': 'dorlib : un terminal est nécessaire\n',
+    'dorli: a terminal is required\n': 'dorli : un terminal est nécessaire\n',
     'no book inside the archive': "aucun livre dans l'archive",
     'no text found': 'aucun texte trouvé',
     'not a text file': "ce n'est pas un fichier texte",
