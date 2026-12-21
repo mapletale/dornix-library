@@ -111,6 +111,8 @@ class App:
         for name in ("SIGHUP", "SIGTERM"):      # the terminal was closed: leave through finally
             if hasattr(signal, name):
                 signal.signal(getattr(signal, name), lambda *_a: sys.exit(1))
+        for name in ("COLUMNS", "LINES"):       # the real window size, not what a script has exported
+            os.environ.pop(name, None)
         cp = _win_utf8_console()
         try:
             curses.wrapper(self._main)

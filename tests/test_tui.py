@@ -43,7 +43,7 @@ class Term:
         env = dict(os.environ, TERM=term, LANG="C.UTF-8", LC_ALL="C.UTF-8",
                    XDG_CONFIG_HOME=str(tmp_path / "cfg"), XDG_STATE_HOME=str(tmp_path / "state"),
                    XDG_DATA_HOME=str(tmp_path / "data"), XDG_CACHE_HOME=str(tmp_path / "cache"), PYTHONPATH=ROOT, DORLIB_DEBUG="1",
-                   ESCDELAY="25")
+                   ESCDELAY="25", COLUMNS="80", LINES="24")      # wrong on purpose
         env.pop("WAYLAND_DISPLAY", None)
         env.pop("DISPLAY", None)
         self.pid, self.fd = pty.fork()
@@ -333,12 +333,12 @@ def test_resize_keeps_the_page(term, tmp_path, books_dir):
     t.keys("пов", ENTER, RIGHT, RIGHT, RIGHT)
     t.wait_for("Page 4 of")
     line = t.text().split("\n")[2].strip()
-    for rows, cols in ((30, 120), (24, 80)):
+    for rows, cols, page in ((30, 120, "Page 3-4 of"), (24, 80, "Page 4 of")):
         fcntl.ioctl(t.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
         t.screen.resize(rows, cols)
         os.kill(t.pid, signal.SIGWINCH)
         t.pump(0.8)
+        t.wait_for(page)
         assert " ".join(line.split()[:3]) in t.text()
-    t.wait_for("Page 4 of")
     t.keys(ESC)
     t.quit()

@@ -106,7 +106,7 @@ def test_windows_scan_read_restart(wterm, tmp_path):
     t.keys("\r")
     t.wait_for("Page 1")
     t.keys("\x1b[C", "\x1b[C")
-    t.wait_for("Мы стояли в местечке")
+    t.wait_for("Page 5-6")                         # slow machines draw the second turn later
     print("=== Windows: page\n" + t.text())
     page = next(l for l in t.text().split("\n") if "Page" in l).split("%")[0].strip()
     t.keys("\x1b")
