@@ -21,7 +21,8 @@ Changed = namedtuple("Changed", "book title sha info new_sha size loc")
 
 def wanted(name, texts=True):
     low = name.lower()
-    return low.endswith(SINGLE) or low.endswith(".zip") or (texts and low.endswith(TEXT_EXTS))
+    return low.endswith(SINGLE + bookinfo.EXTERNAL_BOOKS + (".zip",)) or (
+        texts and low.endswith(TEXT_EXTS + bookinfo.EXTERNAL_TEXTS))
 
 
 def member_name(info):
@@ -53,6 +54,14 @@ def read_member(path, member):
         if info.file_size > MAX_SIZE:
             raise BookError(N_("the file is too large"))
         return member_name(info), z.read(info)
+
+
+def facts(path, member, name=None, data=None):
+    """Facts about a book from the file and from the metadata.opf next to it."""
+    if data is None:
+        name, data = read_member(path, member)
+    info = bookinfo.read(name, data)
+    return info if member else bookinfo.sidecar(path, info)
 
 
 def open_file(path, texts=True):
@@ -189,7 +198,7 @@ class Scanner:
             return False                    # the user took this book out of the library
         info = None
         if not owner:
-            info = bookinfo.read(name, data)
+            info = facts(path, member, name, data)
         if old_book and old_sha != sha:
             rec = self.lib.get(old_book)
             if rec is not None:

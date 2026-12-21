@@ -91,6 +91,9 @@ class Card:
                     return "read"
                 elif k in ("F5", "c") and len(self.recs) == 1:
                     self.app.show_cover(self.recs[0])
+                elif k in ("F7", "C-d"):
+                    self.app.find_online(self.ids)
+                    self.load()
                 elif k == "F1":
                     self.app.cmd_help()
                 elif k == "Mouse":
@@ -202,9 +205,9 @@ class Card:
             ui.put(y, 4 + lw, clip_left(info, W - lw - 5), p["syn_com"], W - lw - 5)
             y += 1
         ui.fill(H - 1, 0, W, p["status"])
-        hint = _(" Enter edit  Del as in the file  F3 read  F5 cover  Esc back   * edited by you")
+        hint = _(" Enter edit  Del as in the file  F3 read  F5 cover  F7 online  Esc back   * edited by you")
         if len(self.recs) > 1:
-            hint = _(" Enter edit in all the books  Del as in the file  Esc back   * edited by you")
+            hint = _(" Enter edit in all the books  Del as in the file  F7 online  Esc back   * edited by you")
         ui.put(H - 1, 0, hint, p["status"], W)
 
     def _mouse(self):

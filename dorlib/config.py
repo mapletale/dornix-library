@@ -1,5 +1,6 @@
 """Settings and the folders the program keeps its data in."""
 
+import copy
 import json
 import os
 import sys
@@ -15,6 +16,12 @@ DEFAULTS = {
     "reader_pages": "auto",
     "sort": "author",
     "sort_reverse": False,
+    "browser": True,            # the panel with tags, on the left of a wide screen
+    "details": True,            # the panel with the facts about the selected book, on the right
+    "virtual": "",              # the open virtual library
+    "online": False,            # the user agreed to send titles to the sources of facts
+    "sources_off": [],
+    "google_key": "",
 }
 
 APP = "dorlib"
@@ -77,7 +84,7 @@ def dump_json(obj):
 
 
 def load_config():
-    cfg = dict(DEFAULTS)
+    cfg = copy.deepcopy(DEFAULTS)
     try:
         with open(os.path.join(config_dir(), "config.json"), encoding="utf-8") as f:
             data = json.load(f)

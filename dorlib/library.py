@@ -20,9 +20,10 @@ import time
 from collections import namedtuple
 
 from . import bookinfo, config
+from .query import compile_query, fold, quote
 
 FORMAT = 1                  # version of the JSON files
-INDEX = 1                   # version of the SQLite tables
+INDEX = 2                   # version of the SQLite tables
 # version -> function(record) that turns a record of that version into the next one
 MIGRATIONS = {}
 
@@ -31,12 +32,13 @@ EDITABLE = bookinfo.FIELDS
 PERSONAL = ("tags", "rating", "status", "note")
 
 Row = namedtuple("Row", "id title authors sort series number year format percent status rating "
-                        "added opened missing drm search")
+                        "added opened missing drm search tags genres lang publisher isbn note files")
 
 _SCHEMA = """
 CREATE TABLE books(id TEXT PRIMARY KEY, title TEXT, authors TEXT, sort TEXT, series TEXT,
   number TEXT, year TEXT, format TEXT, percent REAL, status TEXT, rating INTEGER, added TEXT,
-  opened TEXT, missing INTEGER, drm INTEGER, search TEXT, json_mtime INTEGER, json_size INTEGER);
+  opened TEXT, missing INTEGER, drm INTEGER, search TEXT, tags TEXT, genres TEXT, lang TEXT, publisher TEXT,
+  isbn TEXT, note TEXT, files TEXT, json_mtime INTEGER, json_size INTEGER);
 CREATE TABLE files(sha TEXT PRIMARY KEY, book TEXT);
 CREATE TABLE locations(path TEXT, member TEXT, size INTEGER, mtime INTEGER, sha TEXT, book TEXT);
 CREATE INDEX loc_path ON locations(path);
@@ -59,11 +61,6 @@ def sha256(data):
 
 
 _YO = str.maketrans("\u0451\u0401", "\u0435\u0435")
-
-
-def fold(text):
-    """Text prepared for comparison: no case, and the Russian letters e and yo are equal."""
-    return text.casefold().replace("\u0451", "\u0435")
 
 
 def fold_same_length(text):
@@ -98,7 +95,7 @@ def new_record(info, sha, size, location):
     return {
         "format": FORMAT, "id": sha[:32], "added": now(), "opened": "",
         "meta": meta, "edits": {},
-        "status": "new", "rating": 0, "tags": [], "note": "",
+        "status": "new", "rating": info.get("rating") or 0, "tags": list(info.get("tags") or []), "note": "",
         "files": [{"sha256": sha, "size": size, "type": info["format"], "drm": info["drm"],
                    "locations": [location]}],
         "position": None, "bookmarks": [], "highlights": [], "corrections": [],
@@ -324,14 +321,16 @@ class Library:
         if missing is None:
             missing = not any(os.path.exists(loc["path"]) for _f, loc in locs)
         title, authors, series = value(rec, "title"), authors_text(rec), value(rec, "series")
-        search = "\n".join([title, authors, series, " ".join(rec.get("tags") or [])] +
-                           [os.path.basename(loc["member"] or loc["path"]) for _f, loc in locs])
-        self.db.execute("INSERT INTO books VALUES (%s)" % ",".join("?" * 18), (
+        tags, genres = rec.get("tags") or [], value(rec, "genres")
+        names = "\n".join(os.path.basename(loc["member"] or loc["path"]) for _f, loc in locs)
+        search = "\n".join([title, authors, series, " ".join(tags), " ".join(genres), names])
+        self.db.execute("INSERT INTO books VALUES (%s)" % ",".join("?" * 25), (
             book_id, _text(title), _text(authors), _text(sort_name(rec)), _text(series),
             _text(value(rec, "number")), _text(value(rec, "year")), rec["files"][0].get("type", ""),
             percent(rec), rec.get("status", "new"), rec.get("rating") or 0, rec.get("added", ""),
             rec.get("opened") or "", int(missing), int(any(f.get("drm") for f in rec["files"])),
-            _text(fold(search)), st.st_mtime_ns, st.st_size))
+            _text(fold(search)), _text("\n".join(tags)), _text("\n".join(genres)), _text(value(rec, "lang")),
+            _text(value(rec, "publisher")), _text(value(rec, "isbn")), _text(rec.get("note") or ""), _text(names), st.st_mtime_ns, st.st_size))
         self.db.executemany("INSERT OR REPLACE INTO files VALUES (?, ?)",
                             [(f["sha256"], book_id) for f in rec["files"]])
         self.db.executemany("INSERT INTO locations VALUES (?, ?, ?, ?, ?, ?)", [
@@ -413,6 +412,52 @@ class Library:
             rec["meta"] = {k: info[k] for k in bookinfo.FIELDS + ("sort",)}
         return self.update(book_id, change)
 
+    def refresh(self, book_id, info):
+        """Take the facts from the book file again. What the user wrote stays."""
+        def change(rec):
+            rec["meta"] = {k: info[k] for k in bookinfo.FIELDS + ("sort",)}
+            rec["tags"] = rec["tags"] + [t for t in info["tags"] if t not in rec["tags"]]
+            rec["rating"] = rec["rating"] or info["rating"]
+        return self.update(book_id, change)
+
+    # ---------------------------------------------------------- tags
+    def change_tags(self, ids, add=(), remove=(), rename=None):
+        """Edit the tags of several books at once. rename: (old, new)."""
+        for book_id in ids:
+            def change(rec):
+                tags = [rename[1] if rename and t == rename[0] else t for t in rec["tags"]]
+                rec["tags"] = list(dict.fromkeys([t for t in tags if t not in remove] + list(add)))
+            rec = self.get(book_id)
+            if rec is not None:
+                before = list(rec["tags"])
+                change(rec)
+                if rec["tags"] != before:
+                    self.save(rec, durable=False, commit=False)
+        self.db.commit()
+
+    # ---------------------------------------------------------- virtual libraries
+    @property
+    def virtual(self):
+        """[{"name": ..., "query": ...}]: saved searches that work as separate libraries."""
+        return [v for v in self.meta.get("virtual") or [] if isinstance(v, dict) and v.get("name")]
+
+    def set_virtual(self, name, query, old=None):
+        """Add a virtual library, or change the one called old (or name)."""
+        out, new = [], {"name": name, "query": query}
+        for v in self.virtual:
+            if v["name"] in (old or name, name):
+                if new:
+                    out.append(new)
+                new = None
+            else:
+                out.append(v)
+        self.meta["virtual"] = out + ([new] if new else [])
+        self.save_meta()
+
+    def drop_virtual(self, name):
+        self.meta["virtual"] = [v for v in self.virtual if v["name"] != name]
+        self.save_meta()
+
     # ---------------------------------------------------------- removing
     def removed(self):
         out = []
@@ -476,5 +521,31 @@ def sort_rows(rows, key, reverse=False):
 
 
 def filter_rows(rows, query):
-    words = fold(query).split()
-    return [r for r in rows if all(w in r.search for w in words)] if words else list(rows)
+    test = compile_query(query)
+    return [r for r in rows if test(r)] if test else list(rows)
+
+
+CATEGORIES = ("tags", "genres", "author", "series", "lang", "format", "status", "rating")
+
+
+def categories(rows):
+    """{category: [(value, number of books, query)]} for the panel with tags."""
+    count = {c: {} for c in CATEGORIES}
+    for r in rows:
+        values = {"tags": r.tags.split("\n"), "genres": r.genres.split("\n"), "author": r.authors.split(", "),
+                  "series": [r.series], "lang": [r.lang], "format": [r.format], "status": [r.status],
+                  "rating": [r.rating]}
+        for c, vals in values.items():
+            for v in vals:
+                if v:
+                    count[c][v] = count[c].get(v, 0) + 1
+    out = {}
+    for c, found in count.items():
+        field = {"tags": "tag", "genres": "genre"}.get(c, c)
+        if c == "rating":
+            out[c] = [(v, found[v], "rating:%d" % v) for v in sorted(found, reverse=True)]
+        elif c == "status":
+            out[c] = [(v, found[v], "status:" + v) for v in STATUSES if v in found]
+        else:
+            out[c] = [(v, found[v], quote(field, v)) for v in sorted(found, key=fold)]
+    return out

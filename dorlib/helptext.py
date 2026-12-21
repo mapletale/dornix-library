@@ -11,9 +11,35 @@ F9               continue reading: the last books you opened
 F5, Shift+F5     sort by any column, reverse the order
                  (or click a column title)
 
+## Searching
+tolstoy war      books with both words
+"war and peace"  the exact phrase
+tag:sf           a tag or a genre; tag:"=War prose" - exactly this one
+author: title: series: genre: lang: publisher: isbn: format: note:
+rating:>=4   year:1860..1870   read:>50   status:reading
+tag:none   series:any            the field is empty, is filled in
+-tag:sf          everything except;  tag:sf OR tag:fantasy;  ( )
+
+## Tags and virtual libraries
+Tab              go to the panel with tags, authors, series, and back
+                 Enter - show only these books, Space - add a condition
+Ctrl+T           tags of the book, or of all the marked books
+Ctrl+L           virtual libraries: searches saved as libraries
+Ctrl+B, Ctrl+E   show or hide the panel with tags, the panel of the book
+Library, Tags of the library   rename, join and delete tags
+
+## Facts about books
+The facts come from the book file and from metadata.opf (calibre).
+Ctrl+D           find facts online for the book or the marked books;
+                 you choose what to save. Only the title, the author and
+                 the ISBN are sent, and only by this command.
+Library, Sources of facts   sources on and off, plugins
+
 ## Adding books
 F2               scan the folders: only new and changed files
 F3               add one book: FB2, EPUB, DOCX, ODT, HTML, MD, TXT, ZIP
+PDF, MOBI, AZW3, RTF, DOC, DJVU, CBZ, CBR and CHM get a card too, and
+Enter opens them in another program.
 Library, Folders which folders are scanned, with or without text files
 A book is recognized by its contents. If its file is moved or renamed,
 the card and the place stay with it after the next scan.
@@ -58,9 +84,35 @@ F9               продолжить чтение: последние откр�
 F5, Shift+F5     сортировка по любому столбцу, обратный порядок
                  (или щёлкните по заголовку столбца)
 
+## Поиск
+толстой война    книги, где есть оба слова
+"война и мир"    точная фраза
+tag:sf           тег или жанр; tag:"=War prose" - только этот
+author: title: series: genre: lang: publisher: isbn: format: note:
+rating:>=4   year:1860..1870   read:>50   status:reading
+tag:none   series:any            поле пустое, поле заполнено
+-tag:sf          всё, кроме;  tag:sf OR tag:fantasy;  ( )
+
+## Теги и виртуальные библиотеки
+Tab              в панель с тегами, авторами, сериями и обратно
+                 Enter - только эти книги, пробел - добавить условие
+Ctrl+T           теги книги или сразу всех отмеченных
+Ctrl+L           виртуальные библиотеки: сохранённый запрос
+Ctrl+B, Ctrl+E   показать или скрыть панель тегов, панель книги
+Библиотека, Теги библиотеки   переименовать, объединить, удалить
+
+## Сведения о книгах
+Сведения берутся из файла книги и из metadata.opf (calibre).
+Ctrl+D           найти сведения в сети для книги или отмеченных книг;
+                 вы выбираете, что сохранить. Отправляются только
+                 название, автор и ISBN и только этой командой.
+Библиотека, Источники сведений   включить, выключить, плагины
+
 ## Добавление книг
 F2               сканировать папки: только новые и изменённые файлы
 F3               добавить: FB2, EPUB, DOCX, ODT, HTML, MD, TXT, ZIP
+У PDF, MOBI, AZW3, RTF, DOC, DJVU, CBZ, CBR и CHM тоже есть карточка,
+а Enter открывает их в другой программе.
 Библиотека, Папки   какие папки сканировать и брать ли текстовые файлы
 Книга узнаётся по содержимому. Если файл переместили или переименовали,
 карточка и место чтения останутся при нём после следующего сканирования.
@@ -105,9 +157,35 @@ F9               continuer la lecture : les derniers livres ouverts
 F5, Maj+F5       trier par n'importe quelle colonne, inverser l'ordre
                  (ou cliquez sur le titre d'une colonne)
 
+## Rechercher
+tolstoï guerre   les livres qui contiennent les deux mots
+"guerre et paix" la phrase exacte
+tag:sf           étiquette ou genre ; tag:"=War prose" : elle seule
+author: title: series: genre: lang: publisher: isbn: format: note:
+rating:>=4   year:1860..1870   read:>50   status:reading
+tag:none   series:any            le champ est vide, est rempli
+-tag:sf          tout sauf ;  tag:sf OR tag:fantasy ;  ( )
+
+## Étiquettes et bibliothèques virtuelles
+Tab              aller au panneau des étiquettes, auteurs, séries
+                 Entrée : ces livres seuls, Espace : ajouter
+Ctrl+T           étiquettes du livre ou des livres marqués
+Ctrl+L           bibliothèques virtuelles : recherches enregistrées
+Ctrl+B, Ctrl+E   afficher ou cacher le panneau de gauche, de droite
+Bibliothèque, Étiquettes   renommer, réunir, supprimer
+
+## Informations sur les livres
+Elles viennent du fichier et de metadata.opf (calibre).
+Ctrl+D           chercher en ligne pour le livre ou les livres marqués ;
+                 vous choisissez quoi garder. Seuls le titre, l'auteur
+                 et l'ISBN sont envoyés, par cette commande seulement.
+Bibliothèque, Sources   activer, désactiver, extensions
+
 ## Ajouter des livres
 F2               scanner les dossiers : fichiers nouveaux ou modifiés
 F3               ajouter : FB2, EPUB, DOCX, ODT, HTML, MD, TXT, ZIP
+PDF, MOBI, AZW3, RTF, DOC, DJVU, CBZ, CBR et CHM ont aussi une fiche ;
+Entrée les ouvre dans un autre programme.
 Bibliothèque, Dossiers   dossiers à scanner, avec ou sans textes
 Un livre est reconnu à son contenu. Si son fichier est déplacé ou
 renommé, l'analyse suivante lui rend sa fiche et la position.

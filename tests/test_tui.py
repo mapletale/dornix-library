@@ -3,6 +3,7 @@
 Windows has no pseudo-terminal, so these tests are skipped there.
 """
 
+import json
 import os
 import select
 import struct
@@ -38,7 +39,6 @@ class Term:
         cfgdir.mkdir(parents=True, exist_ok=True)
         conf = {"language": lang, "mouse": True}
         conf.update(cfg or {})
-        import json
         (cfgdir / "config.json").write_text(json.dumps(conf), encoding="utf-8")
         env = dict(os.environ, TERM=term, LANG="C.UTF-8", LC_ALL="C.UTF-8",
                    XDG_CONFIG_HOME=str(tmp_path / "cfg"), XDG_STATE_HOME=str(tmp_path / "state"),
@@ -360,5 +360,90 @@ def test_resize_keeps_the_page(term, tmp_path, books_dir):
         t.pump(0.8)
         t.wait_for(page)
         assert " ".join(line.split()[:3]) in t.text()
+    t.keys(ESC)
+    t.quit()
+
+
+PLUGIN = '''
+NAME = "Test source"
+def search(query, fetch):
+    if query["title"] != "The Tale":
+        return []
+    return [{"title": "The Tale", "authors": ["A. Writer"], "year": "1999", "publisher": "Other House",
+             "tags": ["Magic", "Dragons"], "annotation": "Long ago."}]
+def details(facts, fetch):
+    return dict(facts, annotation="Long ago, far away.")
+'''
+
+
+def records(tmp_path):
+    return {r["meta"]["title"]: r for r in (json.loads(f.read_text(encoding="utf-8")) for f in
+                                          (tmp_path / "data" / "dorlib" / "books").glob("*.json"))}
+
+
+def test_find_facts_online(term, tmp_path, books_dir):
+    plugins = tmp_path / "cfg" / "dorlib" / "plugins"
+    plugins.mkdir(parents=True)
+    (plugins / "test.py").write_text(PLUGIN)
+    t = term(books_dir, cfg={"sources_off": ["Open Library", "FantLab"]})
+    t.keys(ENTER, ESC, '"the tale', "\x04")
+    t.wait_for("to: Test source.")
+    t.keys(ENTER)
+    t.wait_for("(1999, Other House, Test source)")
+    t.keys(ENTER)
+    t.wait_for("Save the marked fields")
+    assert "+ Magic; Dragons" in t.text() and "now: House" in t.text()
+    t.keys(ENTER)
+    t.wait_for("Changed cards: 1")
+    rec = records(tmp_path)["The Tale"]
+    assert rec["tags"] == ["Magic", "Dragons"]
+    assert "publisher" not in rec["edits"]          # what was filled in is not replaced without asking
+    t.keys(ESC, "locked", "\x04")
+    t.wait_for("Nothing was found")
+    t.keys(ESC, ESC)
+    t.quit()
+
+
+def test_tags_and_virtual_libraries(term, tmp_path, books_dir):
+    t = term(books_dir, rows=36, cols=150)
+    t.keys(ENTER, ESC, "tale", "\x14", "to read", ENTER)
+    t.wait_for("\u221a  to read")
+    t.keys(ESC, ESC, "\x01", "\x14")
+    t.wait_for("~  to read")
+    t.keys(ENTER, ESC, ESC)
+    assert all(r["tags"] == ["to read"] for r in records(tmp_path).values())
+    t.keys("solaris", ESC, "соляр", "\x14", "sf", ENTER, ESC, ESC)
+    t.keys("tag:sf")
+    t.wait_for("1 of 1")
+    t.keys(ESC, "\x0c", DOWN, ENTER)                # Virtual libraries, New from tags
+    t.wait_for("Books with any of the tags")
+    t.keys("sf", ENTER, ESC, ESC)
+    t.wait_for('tag:"=sf"')
+    t.keys(ENTER)
+    t.wait_for("1 of 1")
+    assert json.loads((tmp_path / "data" / "dorlib" / "library.json").read_text(encoding="utf-8"))["virtual"] == [
+        {"name": "sf", "query": 'tag:"=sf"'}]
+    t.keys("\t", HOME, DOWN, ENTER)                 # the panel: All books
+    t.wait_for("of 4")
+    t.quit()
+    t = term(cols=80, rows=24)                      # a narrow window: the panel comes by Tab
+    assert "Virtual libraries" not in t.text()
+    t.keys("\t")
+    t.wait_for("- Virtual libraries")
+    t.keys(DOWN, DOWN, ENTER, ESC)
+    t.wait_for("1 of 1")
+    assert "Virtual libraries" not in t.text()
+    t.quit()
+
+
+def test_book_that_cannot_be_read_here(term, tmp_path):
+    d = tmp_path / "pdf"
+    d.mkdir()
+    (d / "Lem - Solaris.pdf").write_bytes(b"%PDF-1.4\n")
+    t = term(d)
+    t.keys(ENTER)
+    t.wait_for("Solaris")
+    t.keys(ENTER)
+    t.wait_for("cannot be read here yet")
     t.keys(ESC)
     t.quit()

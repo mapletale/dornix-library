@@ -9,12 +9,13 @@ import sqlite3
 import sys
 import time
 
-from . import __version__, bookinfo, books, config, library, scan
+from . import __version__, bookinfo, books, config, library, online, scan
 from .card import Card, STATUS_NAMES, stars
 from .external import open_with_system
 from .helptext import help_text
 from .i18n import _, N_, LANGUAGES, set_language, get_language
 from .keys import KeyReader
+from .panels import Browser, draw_details
 from .reader import Reader
 from .textutil import display_width
 from .themes import Palette, THEMES, THEME_ORDER
@@ -27,6 +28,7 @@ SORT_NAMES = {"author": N_("Author"), "title": N_("Title"), "series": N_("Series
               "rating": N_("Rating"), "year": N_("Year"), "added": N_("Date added"),
               "opened": N_("Last opened")}
 CLICK = curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED
+BROWSER_MIN, DETAILS_MIN = 100, 130     # screen widths from which the panels are shown
 RECENT = 20                 # books on the "Continue reading" screen
 
 
@@ -97,11 +99,15 @@ class App:
         self.query = ""
         self.marks = set()
         self.all = []           # every book of the library
+        self.base = []          # the books of the open virtual library
         self.view = []          # the books on the list: filtered and sorted
         self.sel = 0
         self.top = 0
         self.page = 1
         self._click = (0, None)
+        self._record = (None, None)
+        self.browser = Browser(self)
+        self.focus = "list"     # or "browser"
         self.menus = self._build_menus()
 
     # ================================================================ startup
@@ -195,11 +201,17 @@ class App:
             select = self.view[self.sel].id
         self.all = self.lib.rows()
         self.marks &= {r.id for r in self.all}
+        self._record = (None, None)
+        current = next((v for v in self.lib.virtual if v["name"] == self.cfg["virtual"]), None)
+        if not current:
+            self.cfg["virtual"] = ""
+        self.base = library.filter_rows(self.all, current["query"] if current else "")
+        self.browser.load(self.base)
         self._filter(select)
 
     def _filter(self, select=None):
         old = self.sel
-        rows = library.filter_rows(self.all, self.query)
+        rows = library.filter_rows(self.base, self.query)
         self.view = library.sort_rows(rows, self.cfg["sort"], self.cfg["sort_reverse"])
         self.sel = next((i for i, r in enumerate(self.view) if r.id == select), old)
         self.sel = max(0, min(self.sel, len(self.view) - 1))
@@ -212,6 +224,13 @@ class App:
     @property
     def row(self):
         return self.view[self.sel] if self.view else None
+
+    def selected_record(self):
+        """The card of the selected book, read once."""
+        book_id = self.row.id if self.row else None
+        if self._record[0] != book_id:
+            self._record = (book_id, self.lib.get(book_id) if book_id else None)
+        return self._record[1]
 
     def targets(self):
         """Ids of the marked books, or of the selected one."""
@@ -234,19 +253,34 @@ class App:
         self.draw_menubar(W)
         self.fkey_y = H - 1 if self.cfg["fkey_bar"] else None
         self.status_y = H - 1 - (1 if self.cfg["fkey_bar"] else 0)
-        self.draw_list(W)
+        left, right = self._panels(W)
+        self.draw_list(left, W - left - right)
+        if left:
+            self.browser.draw(1, self.status_y - 1, left, self.focus == "browser")
+        if right:
+            draw_details(self, W - right, 1, right, self.status_y - 1)
+        self.left_w, self.right_x = left, W - right
         self.draw_status(W)
         if self.fkey_y is not None:
             self.draw_fkeys(W)
         if show_cursor:
             self.ui.refresh()
 
+    def _panels(self, W):
+        """Widths of the left and the right panel, 0 if hidden."""
+        left = right = 0
+        if self.focus == "browser" or self.cfg["browser"] and W >= BROWSER_MIN:
+            left = min(max(26, W // 6), 36, W - 8)
+        if self.cfg["details"] and W >= DETAILS_MIN:
+            right = min(60, W * 3 // 10)
+        return left, right
+
     def draw_menubar(self, W):
         p = self.pal
         self.ui.fill(0, 0, W, p["menu"])
         titles = [parse_hot(t)[0] for t, _x in self.menus]
         total = sum(display_width(t) for t in titles)
-        name = "Dornix Library"
+        name = self.cfg["virtual"] or "Dornix Library"
         pad = 2 if total + 2 * len(titles) + 1 <= W else 1
         x = 0 if pad == 1 else 1
         self.menu_x = []
@@ -260,8 +294,8 @@ class App:
         if x + len(name) + 3 <= W:
             self.ui.put(0, W - len(name) - 1, name, p["menu_dis"])
 
-    def _columns(self, W):
-        """[(key, title, x, width)] for the screen width."""
+    def _columns(self, W, x0=0):
+        """[(key, title, x, width)] for the width of the list."""
         cols = [("percent", _("Read"), max(5, display_width(_("Read"))))]
         if W >= 46:
             cols.insert(0, ("format", _("Format"), max(5, display_width(_("Format")))))
@@ -275,7 +309,7 @@ class App:
         left = [("author", _("Author"), author), ("title", _("Title"), rest - author - 1 - (series and series + 1))]
         if series:
             left.append(("series", _("Series"), series))
-        out, x = [], 2
+        out, x = [], x0 + 2
         for key, title, w in left + cols:
             out.append((key, title, x, w))
             x += w + 1
@@ -296,10 +330,10 @@ class App:
             return _("Missing") if r.missing else _(STATUS_NAMES.get(r.status, r.status))
         return stars(r.rating)
 
-    def draw_list(self, W):
+    def draw_list(self, x0, W):
         ui, p = self.ui, self.pal
-        self.col_x = self._columns(W)
-        ui.fill(1, 0, W, p["tabs"])
+        self.col_x = self._columns(W, x0)
+        ui.fill(1, x0, W, p["tabs"])
         for key, title, x, w in self.col_x:
             act = key == self.cfg["sort"]
             if act and display_width(title) + 2 <= w:
@@ -312,37 +346,38 @@ class App:
             y = 2 + i
             j = self.top + i
             if j >= len(self.view):
-                ui.fill(y, 0, W, p["text"])
+                ui.fill(y, x0, W, p["text"])
                 continue
             r = self.view[j]
             attr = p["sel"] if j == self.sel else p["text"]
             dim = attr if j == self.sel else p["syn_com"]
-            ui.fill(y, 0, W, attr)
+            ui.fill(y, x0, W, attr)
             if r.id in self.marks:
-                ui.put(y, 0, "*", attr if j == self.sel else p["linenum_cur"])
+                ui.put(y, x0, "*", attr if j == self.sel else p["linenum_cur"])
             for key, _t, x, w in self.col_x:
                 text = self._cell(r, key)
                 if display_width(text) > w:
                     text = clip(text, w - 1)[0] + "~"
                 ui.put(y, x, text, attr if key in ("author", "title") and not r.missing else dim, w)
         if len(self.view) > self.page:
-            ui._scrollbar(2, W - 1, self.page, self.top, len(self.view))
+            ui._scrollbar(2, x0 + W - 1, self.page, self.top, len(self.view))
         if not self.view:
-            lines = [_("Nothing matches the filter. Esc clears it.")] if self.all else [
+            lines = [_("Nothing matches the filter. Esc clears it.") if self.base
+                     else _("This virtual library is empty.")] if self.all else [
                 _("The library is empty."), "", _("F2 - choose a folder with books and scan it"),
                 _("F3 - add one book"), _("F10 - menu, F1 - help")]
             y = 2 + max(0, (self.page - len(lines)) // 3)
             w = max(display_width(l) for l in lines)
             for i, l in enumerate(lines[:self.page]):
-                ui.put(y + i, max(1, (W - w) // 2), l, p["text"])
+                ui.put(y + i, x0 + max(1, (W - w) // 2), l, p["text"], W - 1)
 
     def draw_status(self, W):
         ui, p, y = self.ui, self.pal, self.status_y
         ui.fill(y, 0, W, p["status"])
         n = len(self.view)
         right = _(" %d of %d ") % (self.sel + 1 if n else 0, n)
-        if self.query and n != len(self.all):
-            right += _("(all: %d) ") % len(self.all)
+        if self.query and n != len(self.base):
+            right += _("(all: %d) ") % len(self.base)
         if self.marks:
             right = _(" Marked: %d ") % len(self.marks) + right
         rw = display_width(right)
@@ -412,6 +447,16 @@ class App:
             return
         if k == "Mouse":
             return self.on_mouse()
+        if k in ("Tab", "S-Tab"):
+            self.focus = "list" if self.focus == "browser" else "browser"
+            return
+        if self.focus == "browser":
+            if self.browser.handle(k):
+                return
+            if k == "Esc" or len(k) == 1:       # typing belongs to the list
+                self.focus = "list"
+                if k == "Esc":
+                    return
         last = len(self.view) - 1
         moves = {"Up": self.sel - 1, "Down": self.sel + 1, "PgUp": self.sel - self.page,
                  "PgDn": self.sel + self.page, "Home": 0, "End": last, "C-Home": 0, "C-End": last}
@@ -442,6 +487,16 @@ class App:
         except curses.error:
             return
         last = len(self.view) - 1
+        if my and my < self.status_y and mx < self.left_w:
+            if bs & (curses.BUTTON4_PRESSED | _BUTTON5):
+                self.browser.handle("Up" if bs & curses.BUTTON4_PRESSED else "Down")
+            elif bs & CLICK:
+                self.browser.click(my)
+            return
+        if my and my < self.status_y and mx >= self.right_x:
+            if bs & CLICK:
+                self.cmd_card()
+            return
         if bs & curses.BUTTON4_PRESSED:
             self.sel = max(0, self.sel - 3)
         elif bs & _BUTTON5:
@@ -477,11 +532,14 @@ class App:
             (_("&Library"), [
                 (_("&Scan folders"), "scan"), (_("&Folders..."), "folders"),
                 (_("&Add a book..."), "add"), None,
+                (_("&Virtual libraries..."), "virtual"), (_("&Tags of the library..."), "all_tags"),
+                (_("S&ources of facts..."), "sources"), None,
                 (_("&Removed books..."), "removed"), None, (_("E&xit"), "quit"),
             ]),
             (_("&Book"), [
                 (_("&Read"), "read"), (_("&Card..."), "card"), (_("Show co&ver"), "cover"), None,
-                (_("&Status..."), "status"), (_("Ra&ting..."), "rating"), None,
+                (_("&Status..."), "status"), (_("Ra&ting..."), "rating"), (_("Ta&gs..."), "tags"), None,
+                (_("Find facts &online..."), "online"), (_("Facts &from the file again"), "reread"), None,
                 (_("&Where is the file..."), "locate"),
                 (_("Re&move from the library"), "remove"), (_("&Delete the file from disk..."), "delete_file"),
             ]),
@@ -492,7 +550,8 @@ class App:
             ]),
             (_("&View"), [
                 (_("&Color theme..."), "theme"), (_("&Function key bar"), "toggle_fkeys"),
-                (_("&Mouse"), "toggle_mouse"), None, (_("&Language..."), "language"),
+                (_("&Mouse"), "toggle_mouse"), None,
+                (_("&Tags panel"), "toggle_browser"), (_("&Book panel"), "toggle_details"), None, (_("&Language..."), "language"),
             ]),
             (_("&Help"), [(_("&Keys and commands"), "help"), (_("&About"), "about")]),
         ]
@@ -507,7 +566,8 @@ class App:
 
     def _checked(self, cmd):
         return {"toggle_fkeys": self.cfg["fkey_bar"], "toggle_mouse": self.cfg["mouse"],
-                "reverse": self.cfg["sort_reverse"]}.get(cmd)
+                "reverse": self.cfg["sort_reverse"],
+                "toggle_browser": self.cfg["browser"], "toggle_details": self.cfg["details"]}.get(cmd)
 
     def run_menu(self, mi):
         sel = mtop = 0
@@ -615,6 +675,9 @@ class App:
         for f, loc in library.locations(rec):
             if not os.path.exists(loc["path"]):
                 continue
+            if bookinfo.is_external(f["type"]):
+                self._open_outside(rec, f, loc)
+                return None
             self._busy(_("Opening the book..."))
             try:
                 name, data = scan.read_member(loc["path"], loc["member"])
@@ -631,6 +694,22 @@ class App:
         if self.ui.confirm(_("Reading mode"), _("The file of this book is missing. Show where it is now?")):
             self.locate(rec["id"])
         return None
+
+    def _open_outside(self, rec, f, loc):
+        """PDF and other books that cannot be read here yet."""
+        fmt = f["type"].upper()
+        if not open_with_system(loc["path"]):
+            self.ui.message(fmt, _("Books of this type cannot be read here yet, and no other program was "
+                                   "found to open them. The file:\n%s") % loc["path"])
+            return
+
+        def opened(r):
+            r["opened"] = library.now()
+            if r["status"] in ("new", "paused"):
+                r["status"] = "reading"
+        self.lib.update(rec["id"], opened)
+        self.reload(rec["id"])
+        self.message(_("%s is opened in another program") % fmt)
 
     def read(self, book_id):
         rec = self.lib.get(book_id)
@@ -884,6 +963,165 @@ class App:
         if new is not None:
             self._set(["rating"], new, ids)
 
+    def cmd_tags(self):
+        """Tags of the marked books, or of the selected one."""
+        ids = self.targets()
+        if not ids:
+            return
+        names = sorted({t for r in self.all for t in r.tags.split("\n") if t}, key=library.fold)
+
+        def lines():
+            chosen = [r.tags.split("\n") for r in self.all if r.id in ids]
+            out = []
+            for t in names:
+                n = sum(t in tags for tags in chosen)
+                out.append(("\u221a" if n == len(chosen) else "~" if n else " ", t))
+            return out
+
+        def toggle(i):
+            on = lines()[i][0] == "\u221a"
+            self.lib.change_tags(ids, () if on else (names[i],), (names[i],) if on else ())
+            self.reload()
+
+        def new(tag):
+            names.append(tag)
+            names.sort(key=library.fold)
+            self.lib.change_tags(ids, (tag,))
+            self.reload()
+        title = _("Tags: %d books") % len(ids) if len(ids) > 1 else _("Tags")
+        self.ui.check_list(title, lines, toggle, new,
+                           _("Type a new tag or a part of a name. Enter - on/off, Esc - done"))
+
+    def cmd_all_tags(self):
+        """Rename or remove a tag in the whole library."""
+        sel = 0
+        while True:
+            found = library.categories(self.all)["tags"]
+            if not found:
+                self.ui.message(_("Tags"), _("There are no tags yet. Ctrl+T adds them to a book."))
+                return
+            i = self.ui.choose(_("Tags of the library"), ["%s  (%d)" % (t, n) for t, n, _q in found], sel,
+                               hint=_("Enter - rename or remove, Esc - back"), filterable=True)
+            if i is None:
+                return
+            sel, tag = i, found[i][0]
+            ids = [r.id for r in self.all if tag in r.tags.split("\n")]
+            what = self.ui.confirm(tag, _("Books with this tag: %d") % len(ids), (
+                (_("&Rename"), "rename"), (_("&Delete the tag"), "drop"), (_("&Cancel"), None)))
+            if what == "rename":
+                new = self.ui.prompt(tag, _("New name (a name that exists joins the two tags):"), tag)
+                new = " ".join((new or "").replace(";", " ").split())
+                if new and new != tag:
+                    self.lib.change_tags(ids, rename=(tag, new))
+            elif what == "drop":
+                self.lib.change_tags(ids, remove=(tag,))
+            self.reload()
+
+    def cmd_online(self):
+        self.find_online(self.targets())
+
+    def find_online(self, ids):
+        if ids:
+            changed = online.Finder(self).run(ids)
+            self.reload()
+            if changed:
+                self.message(_("Changed cards: %d") % changed)
+
+    def cmd_sources(self):
+        online.choose_sources(self)
+
+    def cmd_reread(self):
+        """Read the facts from the files (and calibre's metadata.opf) again; the user's edits stay."""
+        ids, done, failed = self.targets(), 0, []
+        for n, book_id in enumerate(ids):
+            rec = self.lib.get(book_id)
+            if n % 10 == 0:
+                self._busy(_("Reading: %d of %d") % (n + 1, len(ids)))
+            for f, loc in library.locations(rec) if rec else []:
+                if not os.path.exists(loc["path"]):
+                    continue
+                try:
+                    info = scan.facts(loc["path"], loc["member"])
+                except (OSError, KeyError, books.BookError) as e:
+                    failed.append((loc["path"], str(e)))
+                    continue
+                self.lib.refresh(book_id, info)
+                done += 1
+                break
+        self.reload()
+        self.message(_("Read again: %d of %d") % (done, len(ids)), error=done < len(ids))
+
+    # ================================================================ virtual libraries
+    def open_virtual(self, name):
+        self.cfg["virtual"] = name
+        config.save_config(self.cfg)
+        self.query = ""
+        self.marks.clear()
+        self.reload()
+
+    def cmd_virtual(self):
+        found = self.lib.virtual
+        items = [_("All books") + "  (%d)" % len(self.all)]
+        items += ["%s  (%d)" % (v["name"], len(library.filter_rows(self.all, v["query"]))) for v in found]
+        names = [""] + [v["name"] for v in found]
+        extra = [(_("New from tags..."), "dir"), (_("New from a search..."), "dir")]
+        if found:
+            extra.append((_("Change or delete..."), "dir"))
+        cur = names.index(self.cfg["virtual"]) if self.cfg["virtual"] in names else 0
+        i = self.ui.choose(_("Virtual libraries"), items + extra, cur, hint=_("Enter - open, Esc - back"))
+        if i is None:
+            return
+        if i < len(names):
+            self.open_virtual(names[i])
+        elif i == len(names):
+            self._virtual_from_tags()
+        elif i == len(names) + 1:
+            self._edit_virtual(None, "", self.query)
+        else:
+            j = self.ui.choose(_("Change or delete"), names[1:])
+            if j is not None:
+                v = found[j]
+                what = self.ui.confirm(v["name"], v["query"], (
+                    (_("&Change"), "edit"), (_("&Delete"), "drop"), (_("&Cancel"), None)))
+                if what == "edit":
+                    self._edit_virtual(v["name"], v["name"], v["query"])
+                elif what == "drop":            # only the saved search: the books stay
+                    self.lib.drop_virtual(v["name"])
+                    self.reload()
+
+    def _virtual_from_tags(self):
+        cats = library.categories(self.all)
+        found, seen = [], set()
+        for tag, _n, _q in cats["tags"] + cats["genres"]:
+            if library.fold(tag) not in seen:
+                seen.add(library.fold(tag))
+                found.append(tag)
+        on = []
+        if not found:
+            self.ui.message(_("Virtual libraries"), _("There are no tags yet. Ctrl+T adds them to a book."))
+            return
+
+        def toggle(i):
+            on.remove(found[i]) if found[i] in on else on.append(found[i])
+        self.ui.check_list(_("Books with any of the tags"),
+                           lambda: [("\u221a" if t in on else " ", t) for t in found], toggle)
+        if on:
+            self._edit_virtual(None, ", ".join(on)[:40], " OR ".join(library.quote("tag", t) for t in on))
+
+    def _edit_virtual(self, old, name, query):
+        got = self.ui.form(_("Virtual library"), [
+            {"type": "edit", "name": "name", "label": _("Name:"), "value": name},
+            {"type": "edit", "name": "query", "label": _("Books that match the search (F1 on the list explains):"),
+             "value": query}], 70)
+        if not got or not got["name"].strip():
+            return
+        name = " ".join(got["name"].split())
+        if name != old and name in [v["name"] for v in self.lib.virtual] and not self.ui.confirm(
+                name, _("There is already a virtual library with this name. Replace it?"), default=1, cancel=False):
+            return
+        self.lib.set_virtual(name, got["query"].strip(), old)
+        self.open_virtual(name)
+
     # ================================================================ files
     def cmd_locate(self):
         if self.row:
@@ -911,7 +1149,7 @@ class App:
                 "The contents of this file are different. Is it a new version of the same book?"), default=1):
             member, name, data = found[0]
             try:
-                info = bookinfo.read(name, data)
+                info = scan.facts(path, member, name, data)
             except books.BookError as e:
                 self.ui.message(_("Where is the file"), _reason(e), error=True)
                 return
@@ -1014,6 +1252,19 @@ class App:
         self.cfg["fkey_bar"] = not self.cfg["fkey_bar"]
         config.save_config(self.cfg)
 
+    def cmd_toggle_browser(self):
+        self._toggle_panel("browser", BROWSER_MIN)
+        self.focus = "list"
+
+    def cmd_toggle_details(self):
+        self._toggle_panel("details", DETAILS_MIN)
+
+    def _toggle_panel(self, key, width):
+        self.cfg[key] = not self.cfg[key]
+        config.save_config(self.cfg)
+        if self.cfg[key] and self.ui.size()[1] < width:
+            self.message(_("The panel is shown when the window has at least %d columns") % width)
+
     def cmd_toggle_mouse(self):
         self.cfg["mouse"] = not self.cfg["mouse"]
         self._setup_mouse()
@@ -1026,6 +1277,7 @@ class App:
             self.cfg["language"] = codes[i]
             set_language(codes[i])
             self.menus = self._build_menus()
+            self.browser.load(self.base)
             config.save_config(self.cfg)
 
     def cmd_help(self):
@@ -1053,6 +1305,7 @@ BIND = {
     "F1": "help", "F2": "scan", "F3": "add", "F4": "card", "F5": "sort", "S-F5": "reverse",
     "F6": "status", "F7": "rating", "F8": "remove", "F9": "recent", "F10": "menu",
     "Enter": "read", "M-x": "quit", "C-q": "quit", "S-F10": "quit", "C-a": "mark_all",
+    "C-t": "tags", "C-d": "online", "C-l": "virtual", "C-b": "toggle_browser", "C-e": "toggle_details",
 }
 
 _KEY_NAMES = {"C-": "Ctrl+", "M-": "Alt+", "S-": "Shift+"}

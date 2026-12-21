@@ -408,6 +408,71 @@ class UI:
                         break
             sel = vis[idx]
 
+    def check_list(self, title, rows, toggle, new=None, hint=None, start=0):
+        """A list with marks; typing filters it. rows() -> [(mark, text)], toggle(index) is called at
+        once for every change (True closes the list), new(text) adds a line."""
+        query, sel, top = "", start, 0
+        while True:
+            items = rows()
+            vis = [i for i, (_m, t) in enumerate(items) if query.lower() in t.lower()]
+            word = " ".join(query.split())
+            if new and word and word.lower() not in [t.lower() for _m, t in items]:
+                vis.append(-1)
+            sel = max(0, min(sel, len(vis) - 1))
+            H, W = self.size()
+            w = min(W - 4, max([display_width(t) for _m, t in items] + [display_width(title), 44]) + 10)
+            h = max(5, min(max(len(vis), 6), H - 7) + 3)
+            self.background()
+            y, x, h, w = self.centered_box(h, w)
+            self.frame(y, x, h, w, title)
+            n = h - 3
+            top = max(sel - n + 1, min(top, sel))
+            for row, i in enumerate(vis[top:top + n]):
+                mark, text = items[i] if i >= 0 else ("+", _("New: %s") % word)
+                a = self.pal["list_sel"] if top + row == sel else self.pal["dialog"]
+                self.fill(y + 1 + row, x + 1, w - 2, a)
+                self.put(y + 1 + row, x + 2, "%s  %s" % (mark, text), a, w - 4)
+            if len(vis) > n:
+                self._scrollbar(y + 1, x + w - 1, n, top, len(vis))
+            line = _("Filter: ") + query if query else hint or _("Enter - on/off, letters - filter, Esc - done")
+            self.put(y + h - 2, x + 2, line, self.pal["dialog_hot"], w - 4)
+            self.refresh()
+            k = self.read_key()
+            if k == "Esc":
+                if not query:
+                    return
+                query = ""
+            elif k == "Enter" and vis:
+                if vis[sel] >= 0:
+                    if toggle(vis[sel]):
+                        return
+                else:
+                    new(word)
+                    query = ""
+            elif k in ("Up", "Down"):
+                sel += 1 if k == "Down" else -1
+            elif k in ("PgUp", "PgDn"):
+                sel += n if k == "PgDn" else -n
+            elif k in ("Home", "End"):
+                sel = 0 if k == "Home" else len(vis) - 1
+            elif k == "Backspace":
+                query = query[:-1]
+            elif k == "Mouse":
+                try:
+                    _id, mx, my, _z, bs = curses.getmouse()
+                except curses.error:
+                    continue
+                if bs & curses.BUTTON4_PRESSED or bs & _BUTTON5:
+                    sel += 3 if bs & _BUTTON5 else -3
+                elif (y + 1 <= my < y + 1 + n and x < mx < x + w - 1 and top + my - y - 1 < len(vis)
+                        and bs & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED)):
+                    sel = top + my - y - 1
+                    if vis[sel] >= 0 and toggle(vis[sel]):
+                        return
+            elif isinstance(k, str) and len(k) == 1 and k.isprintable():
+                query += k
+                sel = 0
+
     def _scrollbar(self, y, x, h, top, total):
         if total <= h or h < 2:
             return

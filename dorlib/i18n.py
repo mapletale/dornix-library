@@ -27,14 +27,138 @@ def N_(s):
 
 
 RU = {
+    '%s is opened in another program':
+        '%s открыта в другой программе',
+    '&Book panel':
+        'Панель &книги',
+    '&Change':
+        '&Изменить',
+    '&Delete':
+        '&Удалить',
+    '&Delete the tag':
+        '&Удалить тег',
+    '&Rename':
+        '&Переименовать',
+    '&Tags of the library...':
+        '&Теги библиотеки...',
+    '&Tags panel':
+        'Панель &тегов',
+    '&Virtual libraries...':
+        '&Виртуальные библиотеки...',
+    '(needs a free key)':
+        '(нужен бесплатный ключ)',
+    'API key (made for free in Google Cloud Console):':
+        'Ключ API (бесплатно создаётся в Google Cloud Console):',
+    'All books':
+        'Все книги',
+    'All the sources are switched off: Library, Sources of facts.':
+        'Все источники выключены: Библиотека, Источники сведений.',
+    'Asking: %s':
+        'Запрос: %s',
+    'Book %d of %d':
+        'Книга %d из %d',
+    'Books of this type cannot be read here yet, and no other program was found to open them. The file:\n%s':
+        'Книги этого типа здесь пока нельзя читать, а другая программа для них не найдена. Файл:\n%s',
+    'Books that match the search (F1 on the list explains):':
+        'Книги, подходящие под запрос (правила - F1 в списке):',
+    'Books with any of the tags':
+        'Книги с любым из тегов',
+    'Books with this tag: %d':
+        'Книг с этим тегом: %d',
+    'Change or delete':
+        'Изменить или удалить',
+    'Change or delete...':
+        'Изменить или удалить...',
+    'Change the search...':
+        'Изменить запрос...',
+    'Changed cards: %d':
+        'Изменено карточек: %d',
+    'Enter - look closer, Esc - back':
+        'Enter - подробнее, Esc - назад',
+    'Enter - on/off or save, Esc - back':
+        'Enter - отметить или сохранить, Esc - назад',
+    'Enter - on/off, letters - filter, Esc - done':
+        'Enter - отметить, буквы - фильтр, Esc - готово',
+    'Enter - open, Esc - back':
+        'Enter - открыть, Esc - назад',
+    'Enter - rename or remove, Esc - back':
+        'Enter - переименовать или удалить, Esc - назад',
+    'Facts &from the file again':
+        'Св&едения из файла заново',
+    'Find facts &online...':
+        '&Найти сведения в сети...',
+    'Find facts online':
+        'Поиск сведений в сети',
+    'Formats':
+        'Форматы',
+    'Languages':
+        'Языки',
+    'Leave this book as it is':
+        'Оставить эту книгу как есть',
+    'New from a search...':
+        'Новая по запросу...',
+    'New from tags...':
+        'Новая по тегам...',
+    'New name (a name that exists joins the two tags):':
+        'Новое имя (имя другого тега объединит их):',
+    'New: %s':
+        'Новый: %s',
+    'Nothing was found':
+        'Ничего не найдено',
+    'Plugins: %s':
+        'Плагины: %s',
+    'Read again: %d of %d':
+        'Прочитано заново: %d из %d',
+    'Reading: %d of %d':
+        'Чтение: %d из %d',
+    'S&ources of facts...':
+        '&Источники сведений...',
+    'Save the marked fields':
+        'Сохранить отмеченные поля',
+    'Sources of facts':
+        'Источники сведений',
+    'Ta&gs...':
+        '&Теги...',
+    'Tags of the library':
+        'Теги библиотеки',
+    'Tags: %d books':
+        'Теги: книг - %d',
+    'The card already has all of this.':
+        'В карточке всё это уже есть.',
+    'The panel is shown when the window has at least %d columns':
+        'Панель видна, когда в окне не меньше %d столбцов',
+    'The title, the author and the ISBN of the book will be sent to: %s. Nothing else is sent, and only when you search. Continue?':
+        'Название, автор и ISBN книги будут отправлены в: %s. Больше ничего не отправляется, и только когда вы ищете. Продолжить?',
+    'There are no tags yet. Ctrl+T adds them to a book.':
+        'Тегов пока нет. Добавить их книге: Ctrl+T.',
+    'There is already a virtual library with this name. Replace it?':
+        'Виртуальная библиотека с таким именем уже есть. Заменить её?',
+    'This virtual library is empty.':
+        'Эта виртуальная библиотека пуста.',
+    'Type a new tag or a part of a name. Enter - on/off, Esc - done':
+        'Введите новый тег или часть имени. Enter - отметить, Esc - готово',
+    'Virtual libraries':
+        'Виртуальные библиотеки',
+    'Virtual library':
+        'Виртуальная библиотека',
+    'nothing was found':
+        'ничего не найдено',
+    'now: %s':
+        'сейчас: %s',
+    'the answer cannot be understood':
+        'непонятный ответ',
+    'the contents do not match the file type':
+        'содержимое не соответствует типу файла',
+    'too many requests, try again later':
+        'слишком много запросов, попробуйте позже',
     'Book card': 'Карточка книги',
     'Sort by': 'Сортировать по',
     '  (without text files)': '  (без текстовых файлов)',
     ' %d of %d ': ' %d из %d ',
-    ' Enter edit  Del as in the file  F3 read  F5 cover  Esc back   * edited by you':
-        ' Enter изменить  Del как в файле  F3 читать  F5 обложка  Esc назад   * изменено вами',
-    ' Enter edit in all the books  Del as in the file  Esc back   * edited by you':
-        ' Enter изменить во всех книгах  Del как в файле  Esc назад   * изменено вами',
+    ' Enter edit  Del as in the file  F3 read  F5 cover  F7 online  Esc back   * edited by you':
+        ' Enter изменить  Del как в файле  F3 читать  F5 обложка  F7 в сети  Esc назад   * изменено вами',
+    ' Enter edit in all the books  Del as in the file  F7 online  Esc back   * edited by you':
+        ' Enter изменить во всех книгах  Del как в файле  F7 в сети  Esc назад   * изменено вами',
     ' Marked: %d ': ' Отмечено: %d ',
     ' Page %s of %d  %d%% ': ' Страница %s из %d  %d%% ',
     '%d of %d, new books: %d': '%d из %d, новых книг: %d',
@@ -255,14 +379,138 @@ RU = {
 }
 
 FR = {
+    '%s is opened in another program':
+        '%s est ouvert dans un autre programme',
+    '&Book panel':
+        'Panneau du li&vre',
+    '&Change':
+        '&Modifier',
+    '&Delete':
+        '&Supprimer',
+    '&Delete the tag':
+        "&Supprimer l'étiquette",
+    '&Rename':
+        '&Renommer',
+    '&Tags of the library...':
+        'É&tiquettes de la bibliothèque...',
+    '&Tags panel':
+        'Panneau des éti&quettes',
+    '&Virtual libraries...':
+        'Bibliothèques &virtuelles...',
+    '(needs a free key)':
+        '(clé gratuite nécessaire)',
+    'API key (made for free in Google Cloud Console):':
+        'Clé API (créée gratuitement dans Google Cloud Console) :',
+    'All books':
+        'Tous les livres',
+    'All the sources are switched off: Library, Sources of facts.':
+        "Toutes les sources sont désactivées : Bibliothèque, Sources d'informations.",
+    'Asking: %s':
+        'Interrogation : %s',
+    'Book %d of %d':
+        'Livre %d sur %d',
+    'Books of this type cannot be read here yet, and no other program was found to open them. The file:\n%s':
+        "Ce type de livre ne peut pas encore être lu ici, et aucun autre programme n'a été trouvé pour l'ouvrir. Le fichier :\n%s",
+    'Books that match the search (F1 on the list explains):':
+        'Livres qui correspondent à la recherche (voir F1 dans la liste) :',
+    'Books with any of the tags':
+        "Livres avec l'une des étiquettes",
+    'Books with this tag: %d':
+        'Livres avec cette étiquette : %d',
+    'Change or delete':
+        'Modifier ou supprimer',
+    'Change or delete...':
+        'Modifier ou supprimer...',
+    'Change the search...':
+        'Modifier la recherche...',
+    'Changed cards: %d':
+        'Fiches modifiées : %d',
+    'Enter - look closer, Esc - back':
+        'Entrée - voir de près, Échap - retour',
+    'Enter - on/off or save, Esc - back':
+        'Entrée - cocher ou enregistrer, Échap - retour',
+    'Enter - on/off, letters - filter, Esc - done':
+        'Entrée - cocher, lettres - filtrer, Échap - terminé',
+    'Enter - open, Esc - back':
+        'Entrée - ouvrir, Échap - retour',
+    'Enter - rename or remove, Esc - back':
+        'Entrée - renommer ou supprimer, Échap - retour',
+    'Facts &from the file again':
+        'Relire les infor&mations du fichier',
+    'Find facts &online...':
+        'Chercher en l&igne...',
+    'Find facts online':
+        "Recherche d'informations en ligne",
+    'Formats':
+        'Formats',
+    'Languages':
+        'Langues',
+    'Leave this book as it is':
+        'Laisser ce livre tel quel',
+    'New from a search...':
+        "Nouvelle à partir d'une recherche...",
+    'New from tags...':
+        "Nouvelle à partir d'étiquettes...",
+    'New name (a name that exists joins the two tags):':
+        'Nouveau nom (un nom existant réunit les deux) :',
+    'New: %s':
+        'Nouveau : %s',
+    'Nothing was found':
+        "Rien n'a été trouvé",
+    'Plugins: %s':
+        'Extensions : %s',
+    'Read again: %d of %d':
+        'Relus : %d sur %d',
+    'Reading: %d of %d':
+        'Lecture : %d sur %d',
+    'S&ources of facts...':
+        "S&ources d'informations...",
+    'Save the marked fields':
+        'Enregistrer les champs cochés',
+    'Sources of facts':
+        "Sources d'informations",
+    'Ta&gs...':
+        'Éti&quettes...',
+    'Tags of the library':
+        'Étiquettes de la bibliothèque',
+    'Tags: %d books':
+        'Étiquettes : %d livres',
+    'The card already has all of this.':
+        'La fiche contient déjà tout cela.',
+    'The panel is shown when the window has at least %d columns':
+        'Le panneau apparaît quand la fenêtre a au moins %d colonnes',
+    'The title, the author and the ISBN of the book will be sent to: %s. Nothing else is sent, and only when you search. Continue?':
+        "Le titre, l'auteur et l'ISBN du livre seront envoyés à : %s. Rien d'autre n'est envoyé, et seulement quand vous cherchez. Continuer ?",
+    'There are no tags yet. Ctrl+T adds them to a book.':
+        "Pas encore d'étiquettes. Ctrl+T en ajoute à un livre.",
+    'There is already a virtual library with this name. Replace it?':
+        'Une bibliothèque virtuelle porte déjà ce nom. La remplacer ?',
+    'This virtual library is empty.':
+        'Cette bibliothèque virtuelle est vide.',
+    'Type a new tag or a part of a name. Enter - on/off, Esc - done':
+        'Tapez une étiquette ou une partie du nom. Entrée - cocher, Échap - terminé',
+    'Virtual libraries':
+        'Bibliothèques virtuelles',
+    'Virtual library':
+        'Bibliothèque virtuelle',
+    'nothing was found':
+        "rien n'a été trouvé",
+    'now: %s':
+        'actuellement : %s',
+    'the answer cannot be understood':
+        'réponse incompréhensible',
+    'the contents do not match the file type':
+        'le contenu ne correspond pas au type du fichier',
+    'too many requests, try again later':
+        'trop de requêtes, réessayez plus tard',
     'Book card': 'Fiche du livre',
     'Sort by': 'Trier par',
     '  (without text files)': '  (sans les fichiers texte)',
     ' %d of %d ': ' %d sur %d ',
-    ' Enter edit  Del as in the file  F3 read  F5 cover  Esc back   * edited by you':
-        ' Entrée modifier  Suppr comme dans le fichier  F3 lire  F5 couverture  Échap retour   * modifié par vous',
-    ' Enter edit in all the books  Del as in the file  Esc back   * edited by you':
-        ' Entrée modifier dans tous les livres  Suppr comme dans le fichier  Échap retour   * modifié par vous',
+    ' Enter edit  Del as in the file  F3 read  F5 cover  F7 online  Esc back   * edited by you':
+        ' Entrée modifier  Suppr comme dans le fichier  F3 lire  F5 couverture  F7 en ligne  Échap retour   * modifié par vous',
+    ' Enter edit in all the books  Del as in the file  F7 online  Esc back   * edited by you':
+        ' Entrée modifier dans tous les livres  Suppr comme dans le fichier  F7 en ligne  Échap retour   * modifié par vous',
     ' Marked: %d ': ' Marqués : %d ',
     ' Page %s of %d  %d%% ': ' Page %s sur %d  %d%% ',
     '%d of %d, new books: %d': '%d sur %d, nouveaux livres : %d',

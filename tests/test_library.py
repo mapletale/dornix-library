@@ -53,7 +53,7 @@ def test_fb2_info(codec):
     i = bookinfo.read("x.fb2", fb2(codec=codec))
     assert (i["title"], i["authors"], i["sort"]) == ("Повести", ["Александр Пушкин"], ["Пушкин Александр"])
     assert (i["series"], i["number"], i["year"], i["lang"]) == ("Повести Белкина", "2", "1978", "ru")
-    assert (i["publisher"], i["isbn"], i["genres"]) == ("Наука", "5-02-000000-1", ["prose_classic"])
+    assert (i["publisher"], i["isbn"], i["genres"]) == ("Наука", "5-02-000000-1", ["Classic prose"])
     assert i["annotation"] == "Об этой книге.\nЕщё строка."
 
 
@@ -228,8 +228,8 @@ def test_cancelled_scan_marks_nothing_missing(lib, folder):
 
 def test_add_file_problems(lib, tmp_path):
     s = Scanner(lib)
-    f = tmp_path / "a.pdf"
-    f.write_bytes(b"%PDF")
+    f = tmp_path / "a.xls"
+    f.write_bytes(b"x")
     with pytest.raises(BookError):
         s.add_file(str(f))
     z = tmp_path / "z.zip"
