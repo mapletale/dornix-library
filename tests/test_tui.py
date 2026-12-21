@@ -313,6 +313,12 @@ def test_screens_in_every_language_and_size(term, tmp_path, books_dir, lang, tit
     t.quit()
 
 
+def holes(t):
+    """Cells left in the default color of the terminal."""
+    return [(y, x) for y in range(t.rows) for x in range(t.cols)
+            if t.screen.buffer[y][x].bg == "default" and not t.screen.buffer[y][x].reverse]
+
+
 @pytest.mark.parametrize("termname", ["xterm", "vt100", "linux", "screen-256color", "tmux-256color"])
 @pytest.mark.parametrize("theme", ["modern", "lexicon", "light", "terminal"])
 def test_terminal_types_and_themes(term, tmp_path, books_dir, termname, theme):
@@ -321,9 +327,11 @@ def test_terminal_types_and_themes(term, tmp_path, books_dir, termname, theme):
     t.keys(ENTER, ESC, ESC, "пов", ENTER, RIGHT, ESC, wait=0.15)
     t.wait_for("Пушкин Алек")
     if theme != "terminal" and termname != "vt100":
-        # every cell is painted in the colors of the theme
-        assert not [1 for row in range(t.rows) for x in range(t.cols)
-                    if t.screen.buffer[row][x].bg == "default" and not t.screen.buffer[row][x].reverse]
+        # every cell is painted in the colors of the theme, once the whole screen has arrived
+        end = time.time() + 5
+        while holes(t) and time.time() < end:
+            t.pump(0.1)
+        assert not holes(t), (holes(t)[:5], t.text())
     t.quit()
 
 
