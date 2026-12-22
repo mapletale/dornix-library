@@ -749,16 +749,16 @@ def test_a_plugin_in_the_program(term, tmp_path, books_dir):
     t.keys(ENTER, "\x01", "\x1bp", DOWN, DOWN, ENTER)
     assert [r["tags"] for r in records(tmp_path).values()] == [["dog"]] * 4
     t.keys(ESC, ESC, "\x1bp", UP, ENTER)
-    t.wait_for("bad  - ZeroDivisionError")
-    t.wait_for("Everything 2.0  - One of each.")
-    t.keys(DOWN, ENTER, DOWN, ENTER)
+    t.wait_for("error  bad  - ZeroDivisionError")
+    t.wait_for("on     Everything 2.0  - One of each.")
+    t.keys(DOWN, ENTER, ENTER)
     t.wait_for("Word: dog")
     t.keys(DOWN, ENTER)
     t.wait_for("\u221a  Loud")
     t.keys(ESC, DOWN, ENTER)
     t.wait_for("Command: Tag them")
-    t.keys(ESC, UP, UP, ENTER)                      # Switch off
-    t.wait_for("Install from a file")
+    t.keys(ESC, DOWN, DOWN, ENTER)
+    t.wait_for("off    Everything")
     t.keys(ESC, "\x1bp")
     assert "Tag them" not in t.text()
     t.keys(ESC)
@@ -816,4 +816,54 @@ def test_a_damaged_book_opens_without_the_bad_part(term, tmp_path):
     t.keys(ENTER)
     t.wait_for("Page 1 of")
     t.keys("q")
+    t.quit()
+
+
+def test_a_dictionary_is_not_switched_off_by_accident(term, tmp_path):
+    from test_dictionaries import stardict
+    d = tmp_path / "dict"
+    d.mkdir()
+    stardict(d)
+    f = tmp_path / "a.txt"
+    f.write_text("The mouse.\n")
+    t = term(f)
+    t.wait_for("Page 1 of")
+    t.keys("q", ESC)
+    t.keys("\x1bl", "d", DOWN, ENTER, str(d) + "/eng-rus.ifo", ENTER)
+    t.wait_for("is added")
+    t.keys(ENTER)
+    t.wait_for("on     English - Russian")
+    t.keys(ENTER)                                   # the cursor has stayed on "Add from a file"
+    t.wait_for("Dictionary: StarDict")
+    t.keys(ESC, HOME, ENTER, ENTER)                 # two times Enter: look up a word
+    t.wait_for("Word or phrase")
+    t.keys("mice", ENTER)
+    t.wait_for("мышь")
+    t.keys(ESC, ENTER, DOWN, DOWN, ENTER)
+    t.wait_for("off    English - Russian")
+    t.wait_for("Switched off: English - Russian")
+    t.keys(ESC, ENTER)
+    t.wait_for("Page")
+    t.keys("t")                                     # the way back is offered where it is needed
+    t.wait_for("All your dictionaries are switched off")
+    t.keys(ENTER, "mouse", ENTER)
+    t.wait_for("мышь")
+    t.keys(ESC, "q")
+    assert json.loads((tmp_path / "cfg" / "dorlib" / "config.json").read_text())["dictionaries_off"] == []
+    t.keys(ESC)
+    t.quit()
+
+
+def test_all_sources_switched_off(term, tmp_path, books_dir):
+    t = term(books_dir, cfg={"sources_off": ["Open Library", "FantLab"]})
+    t.wait_for("Scanning finished")
+    t.keys(ENTER, ESC, "\x04")
+    t.wait_for("Choose the ones to use?")
+    t.keys(ENTER)
+    t.wait_for("off    Open Library")
+    t.keys(DOWN, ENTER)
+    t.wait_for("on     FantLab")
+    t.keys(ESC)
+    t.wait_for("to: FantLab.")
+    t.keys(ESC)
     t.quit()
