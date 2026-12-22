@@ -16,7 +16,7 @@ import re
 import zipfile
 
 from . import __version__, bookinfo, config, library, notes
-from .books import BookError
+from .books import DAMAGED, BookError
 from .i18n import N_
 
 EXT = ".dlbook"
@@ -68,7 +68,7 @@ def member(z):
             raise BookError(N_("the file was made by a newer version of Dornix Library"))
         z.getinfo(head["book"])
         return head["book"]
-    except (KeyError, ValueError, TypeError) as e:
+    except DAMAGED + (TypeError,) as e:
         raise BookError("damaged file: %s" % e)
 
 
@@ -93,7 +93,7 @@ def card(path):
     try:
         with zipfile.ZipFile(path) as z:
             raw = _json(z, "card.json")
-    except (KeyError, ValueError, zipfile.BadZipFile) as e:
+    except DAMAGED as e:
         raise BookError("damaged file: %s" % e)
     place = raw.get("position")
     out = {"meta": _facts(raw.get("meta")), "edits": _facts(raw.get("edits")), "tags": _strings(raw.get("tags")),

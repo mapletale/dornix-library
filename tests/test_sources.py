@@ -7,7 +7,8 @@ import types
 
 import pytest
 
-from dorlib import sources
+from dorlib import net, sources
+from dorlib.registry import registry
 
 
 class FakeFetch:
@@ -20,7 +21,7 @@ class FakeFetch:
 
 
 def by_name(name):
-    return next(s for s in sources.BUILT_IN if s.NAME == name)
+    return next(s for s in registry.sources if s.name == name)
 
 
 QUERY = {"title": "Solaris", "author": "Stanisław Lem", "isbn": ""}
@@ -74,20 +75,9 @@ def test_google_books():
     assert sources.usable(source, {"sources_off": [], "google_key": "k"})
 
 
-def test_plugins(tmp_path):
-    (tmp_path / "good.py").write_text("NAME = 'Mine'\ndef search(query, fetch): return []\n")
-    (tmp_path / "broken.py").write_text("import no_such_module\n")
-    (tmp_path / "empty.py").write_text("")
-    (tmp_path / "exits.py").write_text("raise SystemExit\n")
-    (tmp_path / "_helper.py").write_text("1 / 0\n")
-    found, bad = sources.load(str(tmp_path))
-    assert [s.NAME for s in found][-1] == "Mine" and len(found) == len(sources.BUILT_IN) + 1
-    assert [n for n, _why in bad] == ["broken.py", "empty.py", "exits.py"]
-
-
 def test_one_bad_source_does_not_spoil_the_others():
     def job(*fns):
-        j = sources.Job([(types.SimpleNamespace(NAME="s%d" % i), f) for i, f in enumerate(fns)])
+        j = sources.Job([(types.SimpleNamespace(name="s%d" % i), f) for i, f in enumerate(fns)])
         end = time.time() + 5
         while not j.done() and time.time() < end:
             time.sleep(0.01)
@@ -99,15 +89,15 @@ def test_one_bad_source_does_not_spoil_the_others():
     assert [n for n, _why in j.errors] == ["s1"]
 
 
-def test_only_web_addresses(tmp_path):
-    with pytest.raises(sources.SourceError):
-        sources.Fetch({})("file:///etc/passwd")
+def test_only_web_addresses():
+    with pytest.raises(net.NetError):
+        net.Fetch({})("file:///etc/passwd")
 
 
 def test_same_title_and_author_first():
     found = [{"title": "About Solaris", "authors": ["Someone"]}, {"title": "Solaris", "authors": ["Someone"]},
              {"title": "Solaris. Eden", "authors": ["S. Lem"]}, {"title": "SOLARIS", "authors": ["Lem Stanis\u0142aw"]}]
-    j = sources.Job([(types.SimpleNamespace(NAME="x"), lambda: found)], QUERY)
+    j = sources.Job([(types.SimpleNamespace(name="x"), lambda: found)], QUERY)
     while not j.done():
         time.sleep(0.01)
     assert [f["title"] for f in j.results] == ["SOLARIS", "Solaris. Eden", "Solaris", "About Solaris"]
@@ -119,10 +109,10 @@ def test_a_dropped_connection_is_tried_again(monkeypatch):
     def urlopen(req, timeout):
         calls.append(req)
         raise ConnectionResetError(104, "reset")
-    monkeypatch.setattr(sources.urllib.request, "urlopen", urlopen)
-    monkeypatch.setattr(sources.time, "sleep", lambda s: None)
-    with pytest.raises(sources.SourceError):
-        sources.Fetch({})("https://example.org")
+    monkeypatch.setattr(net.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(net.time, "sleep", lambda s: None)
+    with pytest.raises(net.NetError):
+        net.Fetch({})("https://example.org")
     assert len(calls) == 2
     # no names, addresses or libraries in the request
     assert "@" not in calls[0].get_header("User-agent")

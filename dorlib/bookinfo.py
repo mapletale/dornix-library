@@ -18,8 +18,9 @@ import zlib
 from urllib.parse import unquote
 
 from . import books, encodings, genres
-from .books import BookError, clean, _bytes_io, _child, _children, _local, _parse_xml, _plain, _xml_text
+from .books import BookError, DAMAGED, clean, _bytes_io, _child, _children, _local, _parse_xml, _plain, _xml_text
 from .i18n import N_
+from .registry import registry
 
 FIELDS = ("title", "authors", "series", "number", "year", "lang", "publisher", "isbn",
           "genres", "annotation")
@@ -40,8 +41,6 @@ _JUNK = {"unknown", "untitled", "none", "n/a"}
 _FONT_ONLY = ("http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC")
 _TAG = re.compile(r"<[^>]+>")
 _YEAR = re.compile(r"(?<!\d)(\d{4})(?!\d)")
-_DAMAGED = (zipfile.BadZipFile, ET.ParseError, KeyError, ValueError, LookupError, EOFError,
-            NotImplementedError, RuntimeError, OSError)
 
 
 def empty():
@@ -85,7 +84,12 @@ def language(code):
 
 def is_external(fmt):
     """Can the format only be opened in another program?"""
-    return "." + fmt in EXTERNAL_EXTS
+    return "." + fmt in EXTERNAL_EXTS and not registry.format_for("." + fmt)
+
+
+def is_known(fmt):
+    """Is there anything at all that can open the format? A plugin may have been switched off."""
+    return "." + fmt in books.BOOK_EXTS + books.TEXT_EXTS + EXTERNAL_EXTS or bool(registry.format_for("." + fmt))
 
 
 def surname_first(name):
@@ -101,9 +105,11 @@ def read(name, data):
     fmt = format_of(name)
     info = empty()
     info["sort"], info["tags"], info["rating"] = [], [], 0
-    drm = False
+    drm, own = False, registry.format_for(name)
     try:
-        if fmt == "fb2":
+        if own:
+            _by_plugin(own, name, data, info)
+        elif fmt == "fb2":
             _fb2(data, info)
         elif fmt == "epub":
             drm = _epub(data, info)
@@ -124,7 +130,7 @@ def read(name, data):
             _text(data, fmt, info)
     except BookError:
         raise
-    except _DAMAGED as e:
+    except DAMAGED as e:
         raise BookError("damaged file: %s" % (e or type(e).__name__))
     _tidy(info)
     guess = from_name(name)
@@ -140,6 +146,25 @@ def read(name, data):
     info["format"] = fmt
     info["drm"] = drm
     return info
+
+
+def _by_plugin(own, name, data, info):
+    """The facts a plugin has found, of the right types whatever it returned."""
+    if not own.facts:
+        return
+    try:
+        found = own.facts(name, data) or {}
+        for f in FIELDS + ("tags",):
+            v = found.get(f)
+            if f in LISTS + ("tags",):
+                info[f] = [str(x) for x in ([v] if isinstance(v, str) else v or [])]
+            elif v is not None:
+                info[f] = str(v)
+    except BookError:
+        raise
+    except (Exception, SystemExit) as e:
+        raise BookError("%s: %s" % (own.owner.name, own.owner.failed(e, own.name)))
+    info["year"] = _year(info["year"])
 
 
 def _tidy(info):
@@ -369,7 +394,7 @@ def sidecar(path, info):
     try:
         with open(found, "rb") as f:
             _package(_parse_xml(f.read(1 << 22)), more)
-    except (OSError, BookError) + _DAMAGED:
+    except (BookError,) + DAMAGED:
         return info
     _tidy(more)
     more["tags"], more["genres"] = more["genres"], []
@@ -391,7 +416,7 @@ def _office(data, info, content, meta):
         z.getinfo(content)
         try:
             root = _parse_xml(z.read(meta))
-        except (KeyError, ET.ParseError):
+        except DAMAGED:
             return
     for el in root.iter():
         t, text = _local(el.tag), clean(el.text or "")
@@ -642,7 +667,14 @@ def _image(data):
 
 def cover(name, data):
     """The cover picture as (extension, bytes), or None."""
-    fmt = format_of(name)
+    fmt, own = format_of(name), registry.format_for(name)
+    if own:
+        try:
+            found = own.cover(name, data) if own.cover else None
+            return _image(found) if isinstance(found, bytes) else None
+        except (Exception, SystemExit) as e:
+            own.owner.failed(e, "cover")
+            return None
     try:
         if fmt == "fb2":
             return _fb2_cover(data)
@@ -655,6 +687,6 @@ def cover(name, data):
                 for n in z.namelist():
                     if n.lower().startswith(("docprops/thumbnail.", "thumbnails/thumbnail.")):
                         return _image(z.read(n))
-    except _DAMAGED + (BookError,):
+    except DAMAGED + (BookError,):
         pass
     return None

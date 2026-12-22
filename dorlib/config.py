@@ -4,6 +4,7 @@ import copy
 import json
 import os
 import sys
+import time
 
 DEFAULTS = {
     "theme": "modern",
@@ -23,6 +24,8 @@ DEFAULTS = {
     "online": False,            # the user agreed to send titles to the sources of facts
     "sources_off": [],
     "google_key": "",
+    "plugins_off": [],
+    "dictionaries_off": [],
 }
 
 APP = "dorlib"
@@ -66,13 +69,23 @@ def write_atomic(path, data, durable=True):
             if durable:
                 f.flush()
                 os.fsync(f.fileno())
-        os.replace(tmp, path)
+        _replace(tmp, path)
     except OSError:
         try:
             os.remove(tmp)
         except OSError:
             pass
         raise
+
+
+def _replace(tmp, path):
+    """os.replace(); on Windows an antivirus or a synchronizing program can hold a file for a moment."""
+    for pause in (0.05, 0.1, 0.2, 0.4) if sys.platform == "win32" else ():
+        try:
+            return os.replace(tmp, path)
+        except PermissionError:
+            time.sleep(pause)
+    os.replace(tmp, path)
 
 
 def dump_json(obj):

@@ -38,8 +38,7 @@ on Windows.
   yet: Enter opens them in the system's own program.
 - **Facts from the books:** title, authors, series, year, publisher, ISBN, genres, annotation, cover. In a calibre
   library the facts, tags and ratings come from `metadata.opf`.
-- **Facts from the internet** (Ctrl+D): Open Library, FantLab, Google Books and
-  [your own plugins](docs/plugins.md). You see the old and the new value and choose what to save.
+- **Facts from the internet** (Ctrl+D): Open Library, FantLab, Google Books and plugins. You see the old and the new value and choose what to save.
 - **Tags** (Ctrl+T) for one or many books at once; rename, join and delete them in the whole library.
 - **Virtual libraries** (Ctrl+L): a saved search, for example `tag:sf OR tag:fantasy`, that works as a library of
   its own.
@@ -62,6 +61,12 @@ on Windows.
   window size is, and find their words again in a new version of the book.
 - **The list of notes** of a book (Ctrl+N, or L while reading) and of the whole library, with a filter by word, kind
   and color; saved as Markdown with F2. Searching for books by notes: `notes:any`, `comment:word`.
+- **Translation:** T translates the word at the cursor or the selected text in a small window next to it. The dictionaries
+  work offline: download free ones from [FreeDict](https://freedict.org) in Library, Dictionaries, or add your own in the
+  StarDict, DSL or dictd format. Forms of English, Russian and French words lead to the base word: *went* - *go*.
+- **Plugins** add sources of facts, dictionaries, commands, book formats and formats for saving notes. They are
+  installed, set up and switched off inside the program, and a faulty one does not stop it.
+  [How to use and write them](docs/plugins.md), [ready examples](examples/plugins).
 - **Footnotes** open in a window (F), and U returns to the place before any jump.
 - **A book with its notes in one file:** Book, Pack with the notes makes a `.dlbook`. Added to a library on another
   computer, it brings the card, the notes and the comments along; notes that are already there are kept.
@@ -71,6 +76,8 @@ on Windows.
 
 ![Reading](docs/reader.png)
 
+![Translation of a word](docs/translation.png)
+
 ![Highlights and comments](docs/notes.png)
 
 ![The list of notes](docs/noteslist.png)
@@ -78,6 +85,8 @@ on Windows.
 ![The card](docs/card.png)
 
 ![Facts from the internet](docs/online.png)
+
+![Plugins](docs/plugins.png)
 
 ## Keys
 
@@ -100,9 +109,9 @@ on Windows.
 | Ctrl+N | notes of the book | | |
 | F10, Alt+X | menu, exit | | |
 
-In a book: Enter - the cursor; then Shift+arrows - select, 1-6 - highlight in a color, C - comment, Del - remove,
-Y - copy with the author and title, Enter - open the footnote or a menu. Without the cursor: B - bookmark, L - all
-notes, F - footnotes of the page, U - back.
+In a book: Enter - the cursor; then Shift+arrows - select, 1-6 - highlight in a color, C - comment, T - translate,
+Del - remove, Y - copy with the author and title, Enter - open the footnote or a menu. Without the cursor: T - translate
+a word you type, B - bookmark, L - all notes, F - footnotes of the page, U - back.
 
 F1 shows the full list.
 
@@ -122,6 +131,9 @@ Library, Removed books. Only Book, Delete the file from disk deletes a file, aft
 
 A `.dlbook` file is an ordinary ZIP: the untouched file of the book in `book/`, `card.json` with the card and the
 notes, the cover, and `dlbook.json` with the version of the format. It does not hold the paths of your files.
+
+Downloaded dictionaries are in `dictionaries/` of the library. Plugins are in `plugins/` next to the settings, and
+`plugins.log` there tells what went wrong. `dorli --no-plugins` starts without them.
 
 ## Development
 

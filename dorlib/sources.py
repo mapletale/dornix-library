@@ -1,87 +1,26 @@
-"""Searching for facts about a book on the internet: built-in sources and plugins.
+"""Searching for facts about a book on the internet: the built-in sources, and the ones plugins add.
 
-A source is a module with
+A source is an item of the registry with name, search(query, fetch) -> [facts], and details(facts, fetch)
+-> facts, which may be None and is called for the chosen result.
 
-    NAME = "Shown to the user"
-    def search(query, fetch): ...           # -> [facts]
-    def details(facts, fetch): ...          # optional: called for the chosen result, -> facts
-
-query has the keys title, author and isbn. facts is a dict with any of the keys title, authors
+query has the keys title, author, isbn and year. facts is a dict with any of the keys title, authors
 (list), series, number, year, lang, publisher, isbn, tags (list), annotation; other keys are kept
-for details(). Plugins are *.py files in the "plugins" folder next to the settings, see
-docs/plugins.md. Nothing is sent anywhere until the user asks to search.
+for details(). Nothing is sent anywhere until the user asks to search.
 """
 
 import html
-import importlib.util
-import json
-import os
 import re
 import threading
-import time
-import traceback
-import types
-import urllib.error
-import urllib.parse
-import urllib.request
 
-from . import __version__, config
-from .i18n import N_
+from .bookinfo import language
+from .net import Fetch
+from .plugins import explain
 from .query import fold
+from .registry import registry
 
 TEXTS = ("title", "series", "number", "year", "lang", "publisher", "isbn", "annotation")
 LISTS = ("authors", "tags")
-MAX_ANSWER = 8 * 1024 * 1024
 MAX_TAGS = 6
-
-
-class SourceError(Exception):
-    pass
-
-
-class Fetch:
-    """fetch(url, params) -> bytes; fetch.json(url, params) -> parsed answer."""
-
-    def __init__(self, cfg, timeout=10):
-        self.cfg = cfg
-        self.timeout = timeout
-
-    def __call__(self, url, params=None):
-        if params:
-            url += ("&" if "?" in url else "?") + urllib.parse.urlencode(params)
-        if not url.lower().startswith(("https://", "http://")):
-            raise SourceError("not a web address: %s" % url)
-        req = urllib.request.Request(url, headers={
-            "User-Agent": "DornixLibrary/%s" % __version__, "Accept": "application/json, */*"})
-        try:
-            return self._read(req)
-        except urllib.error.HTTPError as e:
-            if e.code == 404:
-                raise SourceError(N_("nothing was found"))
-            if e.code == 429:
-                raise SourceError(N_("too many requests, try again later"))
-            raise SourceError("HTTP %d" % e.code)
-        except (urllib.error.URLError, OSError) as e:
-            raise SourceError(str(getattr(e, "reason", None) or e))
-
-    def _read(self, req, again=True):
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
-                return r.read(MAX_ANSWER)
-        except urllib.error.HTTPError:
-            raise
-        except (urllib.error.URLError, OSError) as e:
-            # busy sites drop a connection now and then
-            if again and isinstance(getattr(e, "reason", e), ConnectionError):
-                time.sleep(1)
-                return self._read(req, False)
-            raise
-
-    def json(self, url, params=None):
-        try:
-            return json.loads(self(url, params).decode("utf-8"))
-        except ValueError:
-            raise SourceError(N_("the answer cannot be understood"))
 
 
 def _plain(text):
@@ -185,46 +124,20 @@ def _gb_search(query, fetch):
     return out
 
 
-BUILT_IN = [
-    types.SimpleNamespace(NAME="Open Library", search=_ol_search, details=_ol_details),
-    types.SimpleNamespace(NAME="FantLab", search=_fl_search, details=_fl_details),
-    types.SimpleNamespace(NAME="Google Books", search=_gb_search, NEEDS_KEY="google_key"),
-]
+registry.add("sources", name="Open Library", search=_ol_search, details=_ol_details, needs=None, settings=None)
+registry.add("sources", name="FantLab", search=_fl_search, details=_fl_details, needs=None, settings=None)
+registry.add("sources", name="Google Books", search=_gb_search, details=None, needs="google_key", settings=None)
 
 
-# ---------------------------------------------------------------- plugins
-def plugins_dir():
-    return os.path.join(config.config_dir(), "plugins")
-
-
-def load(folder=None):
-    """(sources, [(file, reason)]): the built-in sources and the plugins, and the plugins that failed."""
-    folder = folder or plugins_dir()
-    out, bad = list(BUILT_IN), []
-    try:
-        names = sorted(n for n in os.listdir(folder) if n.endswith(".py") and not n.startswith(("_", ".")))
-    except OSError:
-        names = []
-    for n in names:
-        try:
-            spec = importlib.util.spec_from_file_location("dorlib_plugin_" + n[:-3], os.path.join(folder, n))
-            mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
-            if not callable(getattr(mod, "search", None)):
-                raise SourceError("no function search(query, fetch)")
-            mod.NAME = str(getattr(mod, "NAME", "") or n[:-3])
-            if mod.NAME in [s.NAME for s in out]:
-                raise SourceError("the name %s is already used" % mod.NAME)
-            out.append(mod)
-        except (Exception, SystemExit) as e:        # somebody else's code: anything can happen
-            bad.append((n, "%s: %s" % (type(e).__name__, e)))
-    return out, bad
+def settings(source, cfg):
+    """Where the source keeps its key: a plugin has settings of its own."""
+    return cfg if source.settings is None else source.settings
 
 
 def usable(source, cfg):
     """Is the source switched on, and does it have the key it needs?"""
-    key = getattr(source, "NEEDS_KEY", None)
-    return source.NAME not in cfg["sources_off"] and (not key or bool(cfg.get(key)))
+    return source.name not in cfg["sources_off"] and (
+        not source.needs or bool(settings(source, cfg).get(source.needs)))
 
 
 def tidy(facts, source):
@@ -242,18 +155,14 @@ def tidy(facts, source):
     out["tags"] = out["tags"][:MAX_TAGS]
     m = re.search(r"(?<!\d)\d{4}(?!\d)", out["year"])
     out["year"] = m.group() if m else ""
-    from .bookinfo import language
     out["lang"] = language(out["lang"])
-    out["source"] = source.NAME
+    out["source"] = source.name
     return out
 
 
-def _failure(e):
-    if isinstance(e, SourceError):
-        return str(e)
-    if os.environ.get("DORLIB_DEBUG"):
-        traceback.print_exc(file=open(os.path.join(config.config_dir(), "plugin-errors.log"), "a"))
-    return "%s: %s" % (type(e).__name__, e)
+def _failure(source, e):
+    owner = getattr(source, "owner", None)
+    return owner.failed(e, "search") if owner else explain(e)
 
 
 def _words(text):
@@ -271,7 +180,7 @@ class Job:
         self._lock = threading.Lock()
         self._found = [[] for _c in calls]
         self.errors = []
-        self.left = [s.NAME for s, _f in calls]
+        self.left = [s.name for s, _f in calls]
         for i, (source, fn) in enumerate(calls):
             threading.Thread(target=self._run, args=(i, source, fn), daemon=True).start()
 
@@ -280,12 +189,12 @@ class Job:
         try:
             found = [f for f in (tidy(x, source) for x in fn() or []) if f]
         except (Exception, SystemExit) as e:
-            error = _failure(e)
+            error = _failure(source, e)
         with self._lock:
             self._found[i] = found
             if error:
-                self.errors.append((source.NAME, error))
-            self.left.remove(source.NAME)
+                self.errors.append((source.name, error))
+            self.left.remove(source.name)
 
     def done(self):
         with self._lock:
@@ -313,7 +222,7 @@ def search(sources, query, cfg):
 
 
 def details(sources, facts, cfg):
-    source = next((s for s in sources if s.NAME == facts["source"]), None)
-    if source is None or not hasattr(source, "details"):
+    source = next((s for s in sources if s.name == facts["source"]), None)
+    if source is None or not source.details:
         return None
     return Job([(source, lambda: [source.details(dict(facts), Fetch(cfg))])])

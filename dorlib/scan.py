@@ -9,8 +9,9 @@ import zipfile
 from collections import namedtuple
 
 from . import bookinfo, dlbook
-from .books import BOOK_EXTS, TEXT_EXTS, BookError, _bytes_io
+from .books import BOOK_EXTS, DAMAGED, TEXT_EXTS, BookError, _bytes_io
 from .i18n import N_
+from .registry import registry
 from .library import dec, enc, location, locations, sha256
 
 MAX_SIZE = 512 * 1024 * 1024        # larger files are reported instead of read into memory
@@ -21,23 +22,26 @@ Changed = namedtuple("Changed", "book title sha info new_sha size loc")
 
 def wanted(name, texts=True):
     low = name.lower()
-    return low.endswith(SINGLE + bookinfo.EXTERNAL_BOOKS + (".zip", dlbook.EXT)) or (
+    return low.endswith(SINGLE + bookinfo.EXTERNAL_BOOKS + registry.extensions() + (".zip", dlbook.EXT)) or (
         texts and low.endswith(TEXT_EXTS + bookinfo.EXTERNAL_TEXTS))
 
 
 def member_name(info):
-    """Name of a file in a ZIP. Old Russian archives hold names in CP866."""
-    if info.flag_bits & 0x800:
+    """Name of a file in a ZIP. Old Russian archives hold names in CP866, some programs write UTF-8
+    without saying so."""
+    if info.flag_bits & 0x800 or info.filename.isascii():
         return info.filename
-    try:
-        return info.filename.encode("cp437").decode("cp866")
-    except UnicodeError:
-        return info.filename
+    for codec in ("utf-8", "cp866"):
+        try:
+            return info.filename.encode("cp437").decode(codec)
+        except UnicodeError:
+            continue
+    return info.filename
 
 
 def _members(z, texts):
     files = [i for i in z.infolist() if not i.is_dir() and not i.filename.startswith("__MACOSX/")]
-    books = [i for i in files if i.filename.lower().endswith(SINGLE)]
+    books = [i for i in files if i.filename.lower().endswith(SINGLE + registry.extensions())]
     if not books and texts:
         # only plain texts: an archive with HTML or MD files is mostly a site or a program
         books = [i for i in files if i.filename.lower().endswith((".txt", ".text"))]
@@ -76,7 +80,7 @@ def open_file(path, texts=True):
         return
     try:
         z = zipfile.ZipFile(_bytes_io(data))
-    except (zipfile.BadZipFile, ValueError, OSError) as e:
+    except DAMAGED as e:
         yield "", name, "damaged file: %s" % e
         return
     with z:
@@ -144,10 +148,18 @@ class Scanner:
 
     def _load_known(self):
         db = self.lib.db
+        # a plugin that reads a new format, or a new version of it: look into what was passed over before
+        formats = json.dumps(sorted([f.owner.id, f.owner.version, f.extensions] for f in registry.formats if f.owner))
+        old = db.execute("SELECT value FROM state WHERE key = 'formats'").fetchone()
+        again = formats != (old[0] if old else "[]")
+        if again:
+            db.execute("DELETE FROM rejected")
+            db.execute("INSERT OR REPLACE INTO state VALUES ('formats', ?)", (formats,))
         self.stamps, self.where, self.removed_stamps = {}, {}, set()
         removed = self.lib.removed()
         for path, member, size, mtime, sha, book in db.execute("SELECT * FROM locations"):
-            self.stamps.setdefault(path, set()).add((size, mtime))
+            if not again or not member:
+                self.stamps.setdefault(path, set()).add((size, mtime))
             self.where[path, member] = (sha, book)
         self.removed_shas = {f["sha256"] for rec in removed for f in rec["files"]}
         for rec in removed:
@@ -168,10 +180,10 @@ class Scanner:
         if old and old[0] == stamp:
             self.problems.extend((path + m, why) for m, why in old[1])
             return
-        if self.stamps.get(key) == {stamp} or (
-                key not in self.stamps and (key, stamp) in self.removed_stamps):
+        if not old and (self.stamps.get(key) == {stamp} or (
+                key not in self.stamps and (key, stamp) in self.removed_stamps)):
             return
-        bad, members, pending = [], set(), False
+        bad, members, pending, retry = [], set(), False, False
         try:
             for member, name, data in open_file(path, texts):
                 members.add(enc(member))
@@ -183,12 +195,15 @@ class Scanner:
                     pending |= self._book(path, member, name, data, stamp)
                 except BookError as e:
                     bad.append((suffix, str(e)))
+                    retry |= bool(registry.format_for(name))    # the author of the plugin may mend it
         except OSError as e:
             self.problems.append((path, e.strerror or str(e)))
             return
         self.read_paths[key] = members
         self.problems.extend((path + m, why) for m, why in bad)
         self.lib.db.execute("DELETE FROM rejected WHERE path = ?", (key,))
+        if retry:
+            stamp = 0, 0                    # never matches: the file is read at every scan
         if not pending and (bad or not self.lib.db.execute(
                 "SELECT 1 FROM locations WHERE path = ?", (key,)).fetchone()):
             self.lib.db.execute("INSERT INTO rejected VALUES (?, ?, ?, ?)",

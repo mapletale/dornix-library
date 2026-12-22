@@ -5,7 +5,9 @@ import os
 import stat
 import time
 
+from . import net
 from .i18n import _
+from .query import fold
 from .textutil import (display_width, char_width, to_latin, to_cyrillic, word_left, word_right,
                        wrap_points, x_to_col)
 
@@ -303,14 +305,15 @@ class UI:
         while True:
             if filterable and query:
                 vis = [i for i, it in enumerate(items)
-                       if query.lower() in (it[0] if isinstance(it, tuple) else it).lower()]
+                       if fold(query) in fold(it[0] if isinstance(it, tuple) else it)]
             else:
                 vis = list(range(len(items)))
             if sel not in vis:
                 sel = vis[0] if vis else -1
             H, W = self.size()
             texts = [(it[0] if isinstance(it, tuple) else it) for it in items]
-            w = width or max([display_width(t) for t in texts] + [display_width(title) + 4, 24]) + 6
+            w = width or max([display_width(t) for t in texts] + [
+                display_width(title) + 4, 24, display_width(hint or "") - 2]) + 6
             w = min(w, W - 4)
             extra = 1 if (filterable or hint) else 0
             h = min(len(vis), H - 6 - extra) + 2 + extra
@@ -414,7 +417,7 @@ class UI:
         query, sel, top = "", start, 0
         while True:
             items = rows()
-            vis = [i for i, (_m, t) in enumerate(items) if query.lower() in t.lower()]
+            vis = [i for i, (_m, t) in enumerate(items) if fold(query) in fold(t)]
             word = " ".join(query.split())
             if new and word and word.lower() not in [t.lower() for _m, t in items]:
                 vis.append(-1)
@@ -585,16 +588,53 @@ class UI:
                 continue
             box.handle(k, h - 4)
 
-    def view_text(self, title, text, keys=(), hint=""):
-        """Show a long text. Return the key that closed the window; keys: more keys that close it."""
+    def wait(self, title, text, fn):
+        """Run fn(task) in the background while a window is shown. Return its result; its errors are raised
+        here, Esc raises net.Cancelled."""
+        task = net.Task(fn)
+        task.wait(0.15)             # quick work does not make a window flash
+        while not task.done():
+            self.background()
+            note = task.note or text
+            y, x, h, w = self.centered_box(5, max(44, display_width(note) + 6))
+            self.frame(y, x, h, w, title)
+            self.put(y + 1, x + 3, note, self.pal["dialog"], w - 6)
+            self.put(y + 3, x + 3, _("Esc - stop"), self.pal["dialog_hot"], w - 6)
+            self.refresh()
+            if self.app.keys.read(100) == "Esc":
+                task.stopped = True
+                raise net.Cancelled()
+        if task.error:
+            raise task.error
+        return task.result
+
+    def progress(self, title, line, done, total):
+        """Draw a window with a bar."""
+        self.background()
+        y, x, h, w = self.centered_box(6, 60)
+        self.frame(y, x, h, w, title)
+        self.put(y + 1, x + 3, line, self.pal["dialog"], w - 6)
+        bar = (w - 6) * min(done, total) // max(1, total)
+        self.put(y + 2, x + 3, "\u2588" * bar + "\u2591" * (w - 6 - bar), self.pal["dialog_border"], w - 6)
+        self.put(y + 4, x + 3, _("Esc - stop"), self.pal["dialog_hot"], w - 6)
+        self.refresh()
+
+    def view_text(self, title, text, keys=(), hint="", beside=None):
+        """Show a long text. Return the key that closed the window; keys: more keys that close it.
+        beside: a row of the screen the window should not cover."""
         lines = text.split("\n")
         top = 0
         while True:
             H, W = self.size()
             w = min(max([display_width(l) for l in lines] + [display_width(hint)]) + 6, W - 4)
             h = min(len(lines) + 2, H - 2)
+            below = beside is not None and H - beside - 3 >= beside - 1
+            if beside is not None and H >= 14:
+                h = min(h, max(5, H - beside - 3 if below else beside - 1))
             self.background()
             y, x, h, w = self.centered_box(h, w)
+            if beside is not None and H >= 14:
+                y = beside + 1 if below else max(0, beside - h)
             self.frame(y, x, h, w, title)
             rows = h - 2
             top = max(0, min(top, len(lines) - rows))
@@ -659,11 +699,11 @@ class UI:
                 entries = listing(cwd)
                 sel, top = 0, 0
             q = edit.text if "/" not in edit.text and os.sep not in edit.text else ""
-            vis = [e for e in entries if not q or e[0] in (".", "..") or q.lower() in e[0].lower()]
+            vis = [e for e in entries if not q or e[0] in (".", "..") or fold(q) in fold(e[0])]
             if q and len(vis) > 1:
                 # first match by the start of the name
                 for i, e in enumerate(vis):
-                    if e[0].lower().startswith(q.lower()):
+                    if fold(e[0]).startswith(fold(q)):
                         if filter_text != q:
                             sel = i
                         break

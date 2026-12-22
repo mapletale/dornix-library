@@ -29,12 +29,15 @@ import html
 import os
 import posixpath
 import re
+import struct
 import xml.etree.ElementTree as ET
 import zipfile
+import zlib
 from html.parser import HTMLParser
 from urllib.parse import unquote
 
 from . import encodings
+from .registry import registry
 
 BOOK_EXTS = (".fb2", ".fb2.zip", ".epub", ".docx", ".odt")       # always opened for reading
 # Bump when a change here can move paragraphs or characters: places in books are stored
@@ -45,6 +48,16 @@ TEXT_EXTS = (".txt", ".text", ".md", ".markdown", ".htm", ".html", ".xhtml")
 
 class BookError(Exception):
     pass
+
+
+try:
+    from lzma import LZMAError
+except ImportError:                 # Python can be built without it
+    LZMAError = EOFError
+
+# what a damaged file can raise while it is unpacked and parsed
+DAMAGED = (zipfile.BadZipFile, ET.ParseError, KeyError, ValueError, LookupError, EOFError, NotImplementedError,
+           RuntimeError, OSError, zlib.error, struct.error, LZMAError)
 
 
 class Chapter:
@@ -64,6 +77,7 @@ class Book:
         self.fmt = fmt
         self.marks = Marks()    # only while the file is being read
         self.links = {}
+        self.damaged = 0        # parts that could not be read and were left out
 
     def __repr__(self):
         return "Book(%r, %r, %d chapters)" % (self.title, self.author, len(self.chapters))
@@ -257,6 +271,9 @@ def load(path, data=None, codec=None):
             raise BookError(str(e))
     name = os.path.basename(path or "")
     low = name.lower()
+    own = registry.format_for(name)
+    if own:
+        return _by_plugin(own, name, data)
     if low.endswith((".epub", ".docx", ".odt", ".fb2.zip")) and data[:2] != b"PK":
         raise BookError("the file is damaged or is not really %s" % low.rsplit(".", 1)[-1].upper())
     try:
@@ -289,13 +306,29 @@ def load(path, data=None, codec=None):
                 book = load_text(text)
     except BookError:
         raise
-    except (zipfile.BadZipFile, ET.ParseError, KeyError, ValueError, LookupError) as e:
-        raise BookError(str(e))
+    except DAMAGED as e:
+        raise BookError("damaged file: %s" % (e or type(e).__name__))
     if not book.title:
         book.title = re.sub(r"\.(fb2\.zip|[^.]+)$", "", name, flags=re.I)
     book = _finish(book)
     if not any(ch.blocks for ch in book.chapters):
+        raise BookError("damaged file: no chapter can be read" if book.damaged else "no text found")
+    return book
+
+
+def _by_plugin(own, name, data):
+    try:
+        book = own.read(name, data)
+        if not isinstance(book, Book):
+            raise TypeError("read() must return api.book(...)")
+        book = _finish(book)
+    except BookError:
+        raise
+    except (Exception, SystemExit) as e:
+        raise BookError("%s: %s" % (own.owner.name, own.owner.failed(e, own.name)))
+    if not any(ch.blocks for ch in book.chapters):
         raise BookError("no text found")
+    book.title = book.title or re.sub(r"\.[^.]+$", "", name)
     return book
 
 
@@ -964,6 +997,9 @@ def load_epub(z):
             raw = z.read(href)
         except KeyError:
             continue
+        except DAMAGED:             # the other chapters can still be read
+            book.damaged += 1
+            continue
         items = html_items(_xml_text(raw), book.marks, href)
         entries = by_file.get(href, [])
         first_title = next((t for f, t in entries if not f), None)
@@ -1023,7 +1059,7 @@ def _epub_toc(z, nav_href, ncx_href):
                             out.append((f, frag, t))
                 if out:
                     return out
-        except (KeyError, ET.ParseError):
+        except DAMAGED:
             pass
     if ncx_href:
         try:
@@ -1039,7 +1075,7 @@ def _epub_toc(z, nav_href, ncx_href):
                 if t:
                     f, frag = split(content.get("src"), ncx_href)
                     out.append((f, frag, t))
-        except (KeyError, ET.ParseError):
+        except DAMAGED:
             pass
     return out
 
@@ -1057,7 +1093,7 @@ def load_docx(z):
             sid = s.get(_W + "styleId")
             name = s.find(_W + "name")
             styles[sid] = (name.get(_W + "val") if name is not None else sid or "").lower()
-    except KeyError:
+    except DAMAGED:
         pass
     book = Book(fmt="docx")
     try:
@@ -1067,7 +1103,7 @@ def load_docx(z):
                 book.title = el.text
             elif _local(el.tag) == "creator" and el.text:
                 book.author = el.text
-    except (KeyError, ET.ParseError):
+    except DAMAGED:
         pass
     body = doc.find(_W + "body")
     items, notes = [], Notes(book.marks)
@@ -1091,7 +1127,7 @@ def load_docx(z):
     for part in ("footnote", "endnote"):
         try:
             root = _parse_xml(z.read("word/%ss.xml" % part))
-        except (KeyError, ET.ParseError):
+        except DAMAGED:
             continue
         for el in root.iter(_W + part):
             notes.text[part, el.get(_W + "id")] = [_docx_text(p) for p in el.iter(_W + "p")]
@@ -1185,7 +1221,7 @@ def load_odt(z):
                 book.title = el.text
             elif _local(el.tag) == "initial-creator" and el.text and not book.author:
                 book.author = el.text
-    except (KeyError, ET.ParseError):
+    except DAMAGED:
         pass
     items = []
     office_text = None

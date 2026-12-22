@@ -11,7 +11,9 @@ from . import anchors, clipboard, config, notes
 from .books import note_text
 from .i18n import _, N_
 from .library import now
+from .registry import registry
 from .textutil import display_width
+from .translate import Translator
 from .ui import _BUTTON5, _wrap, clip
 
 COLOR_NAMES = {"yellow": N_("yellow"), "green": N_("green"), "blue": N_("blue"), "pink": N_("pink"),
@@ -240,6 +242,8 @@ class CursorMode:
             self.copy(True)
         elif k in ("C-c", "C-Ins"):
             self.copy(False)
+        elif k in ("t", "T"):
+            self.translate()
         else:
             return False
         return True
@@ -259,14 +263,44 @@ class CursorMode:
                 items.append((_("Comment on the selected text..."), self.comment))
         if not self.sel and not (note and not note["color"]):
             items.append((_("Comment on the paragraph..."), self.comment_paragraph))
-        items += [(_("Bookmark..."), self.bookmark),
+        items += [(_("Translate"), self.translate), (_("Bookmark..."), self.bookmark),
                   (_("Copy with the author and the title"), lambda: self.copy(True)),
                   (_("Copy the text only"), lambda: self.copy(False)),
                   (_("All notes of the book..."), self.list_notes)]
+        items += [(c.name, lambda c=c: self.run_plugin(c)) for c in registry.commands if c.where == "book"]
         i = self.ui.choose(clip(self.selected_text().replace("\n", " "), 40)[0], [t for t, _f in items],
                            hint=_("Enter - choose, Esc - back"))
         if i is not None:
             items[i][1]()
+
+    # ---------------------------------------------------------- translation, plugins
+    def translate(self):
+        """Translate the selected text or the word at the cursor; without a cursor ask for a word."""
+        t, lang = Translator(self.ui.app), getattr(self.book, "lang", "")
+        if not self.cur:
+            if t.ready():
+                t.show(t.ask(), lang)
+            return
+        pos = max(self.cur, self.sel or self.cur)[:3]
+        row = next((y for y, _x, e in self._lines if (e.ci, e.bi) == pos[:2] and e.start <= pos[2] < e.end), None)
+        t.show(self.selected_text(), lang, row)
+
+    def plugin_key(self, k):
+        command = next((c for c in registry.commands if c.key == k and c.where == "book"), None)
+        if command:
+            self.run_plugin(command)
+
+    def run_plugin(self, command):
+        if self.notes is None:
+            return
+        from .bridge import Page
+        pos = self.cur or self._first_word() or (0, 0, 0, 0)
+        chapter = next((self.book.chapters[c].title for c in range(pos[0], -1, -1) if self.book.chapters[c].title), "")
+        app = self.ui.app
+        page = Page(app.lib.get(self.notes.book_id), self.selected_text() if self.cur else "",
+                    anchors.block_text(self.book, *pos[:2]) or "", chapter)
+        app.plugins.call(command, command.run, page)
+        self.notes.load()
 
     # ---------------------------------------------------------- notes
     def _can_note(self):

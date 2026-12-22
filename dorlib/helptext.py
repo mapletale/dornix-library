@@ -35,7 +35,7 @@ The facts come from the book file and from metadata.opf (calibre).
 Ctrl+D           find facts online for the book or the marked books;
                  you choose what to save. Only the title, the author and
                  the ISBN are sent, and only by this command.
-Library, Sources of facts   sources on and off, plugins
+Library, Sources of facts   switch the sources on and off
 
 ## Adding books
 F2               scan the folders: only new and changed files
@@ -89,6 +89,14 @@ Y, Ctrl+C                copy with the author and title, copy the text
 In the margin: > bookmark, * comment. Click a highlight to see its
 comment at the bottom of the screen.
 
+## Translating words
+T                        translate the word at the cursor or the chosen
+                         text; without the cursor - type any word
+T in the window          look up another word
+Library, Dictionaries    download free dictionaries of FreeDict, add
+                 your own: StarDict, DSL, dictd. They work offline.
+A form is found by its base word: went - go, mice - mouse.
+
 ## Lists of notes
 Ctrl+N                   notes of the selected book
 List, Notes of all the books      the same for the whole library
@@ -100,6 +108,13 @@ F2                       save what is listed as Markdown
 notes:any  comment:word  books with notes, with a word in the notes
 Book, Pack with the notes   one .dlbook file: the book, its card and
                  notes. On another computer add it like any book.
+
+## Plugins
+Menu Plugins     commands of plugins; Manage plugins: install, switch
+                 on and off, settings, errors
+A plugin can add sources of facts, dictionaries, commands, formats of
+books and formats for saving notes. A faulty one cannot stop the
+program. If something is wrong: dorli --no-plugins
 
 ## Program
 F10, Alt+letter  menu
@@ -140,7 +155,7 @@ Ctrl+B, Ctrl+E   показать или скрыть панель тегов, �
 Ctrl+D           найти сведения в сети для книги или отмеченных книг;
                  вы выбираете, что сохранить. Отправляются только
                  название, автор и ISBN и только этой командой.
-Библиотека, Источники сведений   включить, выключить, плагины
+Библиотека, Источники сведений   включить и выключить
 
 ## Добавление книг
 F2               сканировать папки: только новые и изменённые файлы
@@ -194,6 +209,14 @@ Y, Ctrl+C                копировать с автором и назван�
 На полях: > закладка, * комментарий. Щёлкните по выделению, и
 комментарий появится внизу экрана.
 
+## Перевод слов
+T                        перевести слово под курсором или выделенный
+                         текст; без курсора - набрать любое слово
+T в окне перевода        найти другое слово
+Библиотека, Словари      скачать бесплатные словари FreeDict,
+                 добавить свои: StarDict, DSL, dictd. Работают без сети.
+Форма слова находится по начальной: went - go, людей - человек.
+
 ## Списки заметок
 Ctrl+N                   заметки выбранной книги
 Список, Заметки всех книг         то же для всей библиотеки
@@ -205,6 +228,13 @@ F2                       сохранить список в Markdown
 notes:any  comment:слово книги с заметками, со словом в заметках
 Книга, Упаковать с заметками   один файл .dlbook: книга, карточка и
                  заметки. На другом компьютере добавьте его как книгу.
+
+## Плагины
+Меню Плагины     команды плагинов; Управление плагинами: установка,
+                 включение и выключение, настройки, ошибки
+Плагин может добавить источники сведений, словари, команды, форматы
+книг и форматы для сохранения заметок. Ошибка в плагине не остановит
+программу. Если что-то не так: dorli --no-plugins
 
 ## Программа
 F10, Alt+буква   меню
@@ -245,7 +275,7 @@ Elles viennent du fichier et de metadata.opf (calibre).
 Ctrl+D           chercher en ligne pour le livre ou les livres marqués ;
                  vous choisissez quoi garder. Seuls le titre, l'auteur
                  et l'ISBN sont envoyés, par cette commande seulement.
-Bibliothèque, Sources   activer, désactiver, extensions
+Bibliothèque, Sources   les activer, les désactiver
 
 ## Ajouter des livres
 F2               scanner les dossiers : fichiers nouveaux ou modifiés
@@ -299,6 +329,14 @@ Y, Ctrl+C                copier avec l'auteur et le titre, ou sans
 En marge : > signet, * commentaire. Cliquez sur un surlignage pour
 voir son commentaire en bas de l'écran.
 
+## Traduire des mots
+T                        traduire le mot sous le curseur ou la
+                         sélection ; sans curseur, taper un mot
+T dans la fenêtre        chercher un autre mot
+Bibliothèque, Dictionnaires   télécharger ceux de FreeDict, ajouter
+                 les vôtres : StarDict, DSL, dictd. Sans internet.
+Une forme mène au mot de base : went - go, chevaux - cheval.
+
 ## Listes de notes
 Ctrl+N                   notes du livre choisi
 Liste, Notes de tous les livres   pour toute la bibliothèque
@@ -310,6 +348,13 @@ F2                       enregistrer la liste en Markdown
 notes:any  comment:mot   livres avec notes, avec un mot dans les notes
 Livre, Réunir avec les notes   un fichier .dlbook : le livre, sa fiche
                  et ses notes. Ajoutez-le ailleurs comme un livre.
+
+## Extensions
+Menu Extensions  leurs commandes ; Gérer les extensions : installer,
+                 activer, désactiver, régler, voir les erreurs
+Une extension peut ajouter des sources, des dictionnaires, des
+commandes, des formats de livres et d'export des notes. Une erreur
+n'arrête pas le programme. En cas de souci : dorli --no-plugins
 
 ## Programme
 F10, Alt+lettre  menu
@@ -328,4 +373,4 @@ def help_part(name):
     """The sections about reading, for the help inside a book."""
     parts = help_text(get_language()).split("\n## ")
     first = 6                       # the position is the same in every language, a test checks it
-    return "## " + "\n## ".join(parts[first:first + 3]) if name == "reading" else ""
+    return "## " + "\n## ".join(parts[first:first + 4]) if name == "reading" else ""
