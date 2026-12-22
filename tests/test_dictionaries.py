@@ -63,6 +63,14 @@ def test_stardict_fields_and_synonyms(tmp_path):
     assert d.look_up("b") == [("b", "bold\n\u2022 one\n\u2022 two & three\nend")]
 
 
+def test_articles_of_freedict():
+    text = ('<div>/<font color="gray">a</font>/, /<font>b</font>/, /c/, /d/, /e/<br>\n<div><font class="grammar">verb</font></div>'
+            '<ol><li><ol><li><div>go</div></li><li><div>start</div></li></ol><div>to move</div></li>'
+            '<li><div>say &lt;x&gt;</div></li></ol></div>')
+    assert dictionaries.plain(text, "h") == "/a/, /b/, /c/\nverb\n1. go, start\n   to move\n2. say <x>"
+    assert dictionaries.plain("<ol><li>one", "h") == "one" and dictionaries.plain("</ol></li>a", "h") == "a"
+
+
 def number(n):
     s = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
     out = s[n % 64]

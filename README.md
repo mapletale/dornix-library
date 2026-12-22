@@ -76,6 +76,8 @@ on Windows.
 
 ![Reading](docs/reader.png)
 
+![Translation of a word](docs/translation.png)
+
 ![Highlights and comments](docs/notes.png)
 
 ![The list of notes](docs/noteslist.png)
@@ -83,6 +85,8 @@ on Windows.
 ![The card](docs/card.png)
 
 ![Facts from the internet](docs/online.png)
+
+![Plugins](docs/plugins.png)
 
 ## Keys
 

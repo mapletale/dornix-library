@@ -1,5 +1,6 @@
 """Translating words of a book: the window with the articles, and the dictionaries of the user."""
 
+import locale
 import os
 import tempfile
 import time
@@ -9,6 +10,7 @@ from .dictionaries import DictError, language_name
 from .i18n import _, get_language
 from .plugins import explain
 from .registry import registry
+from .textutil import display_width
 from .ui import _human, _wrap, clip
 
 PATIENCE = 3                # seconds to wait for the plugins when the own dictionaries have the word
@@ -114,7 +116,7 @@ class Translator:
 
     def _window(self, text, found, row):
         w = max(16, min(74, self.ui.size()[1] - 10))
-        lines, last = [], None
+        lines, last, before = [], None, None
         several = len({name for name, _h, _t in found}) > 1
         for name, head, article in found:
             if name != last and several:
@@ -122,9 +124,12 @@ class Translator:
             elif lines:
                 lines.append("")
             last = name
-            first = article.split("\n")[0]
-            if not dictionaries.key(first).startswith(dictionaries.key(head)):
+            first, _nl, rest = article.partition("\n")
+            if (name, head, first) == before and rest:
+                article = rest              # the next part of speech: the word and its sound are above
+            elif not dictionaries.key(first).startswith(dictionaries.key(head)):
                 lines.append("## " + head if not several else head)
+            before = name, head, first
             for para in article.split("\n"):
                 lead = len(para) - len(para.lstrip(" "))
                 for part in _wrap(para.strip(), max(8, w - lead)) or [""]:
@@ -245,15 +250,18 @@ class Dictionaries:
         except net.NetError as e:
             self.ui.message(self.title, "freedict.org: %s" % _(str(e)), error=True)
             return
-        mine = {get_language()} | {r.lang for r in self.app.all if r.lang}
+        # the language of the interface may not be the language of the reader
+        own = {get_language(), dictionaries.language((locale.getlocale()[0] or "")[:2])}
+        mine = own | {r.lang for r in self.app.all if r.lang}
 
         def rank(d):
             a, b = dictionaries.language(d["source"]), dictionaries.language(d["target"])
-            return -(b == get_language()) * 2 - (a in mine) - (b in mine), -d["words"]
+            return -(b in own) * 2 - (a in mine) - (b in mine), -d["words"]
         found.sort(key=rank)
-        room = max(len(_pair(d["source"], d["target"])) for d in found)
-        items = ["%s  %s, %s" % (_pair(d["source"], d["target"]).ljust(room), _("%d words") % d["words"],
-                                 _human(d["size"])) for d in found]
+        pairs = [_pair(d["source"], d["target"]) for d in found]
+        room = max(map(display_width, pairs))
+        items = ["%s%s  %s, %s" % (p, " " * (room - display_width(p)), _("%d words") % d["words"],
+                                     _human(d["size"])) for d, p in zip(found, pairs)]
         i = self.ui.choose(_("Free dictionaries of the FreeDict project"), items, filterable=True)
         if i is not None:
             self._get(fetch, found[i])

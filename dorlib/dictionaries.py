@@ -89,22 +89,65 @@ _BREAK = re.compile(r"(?i)<(?:br|hr|p|/p|div|/div|/li|/tr|/dd|/dt|/h\d|ar|/k|/de
 _TAG = re.compile(r"</?[A-Za-z!?][^>]*>")
 
 
+_LIST = re.compile(r"(?i)<(/?)(ol|ul|li)\b[^>]*>")
+
+
+def _lists(text):
+    """HTML lists as lines: "1. ..." and what belongs to an item under it. An <ol> of short items, as FreeDict writes
+    synonyms, becomes one line."""
+    top = [[""], "", None]                  # [items as HTML without lists, tag of the list, the list around it]
+    now, pos = top, 0
+    for m in _LIST.finditer(text):
+        now[0][-1] += text[pos:m.start()]
+        pos, tag = m.end(), m.group(2).lower()
+        if not m.group(1):
+            if tag == "li":
+                now[0].append("")
+            else:
+                now = [[""], tag, now]
+        elif tag != "li" and now[2]:
+            now[2][0][-1] += _list(now[0], now[1])
+            now = now[2]
+    now[0][-1] += text[pos:]
+    while now[2]:                           # a list that is not closed
+        now[2][0][-1] += _list(now[0], now[1])
+        now = now[2]
+    return "\n".join(now[0])
+
+
+def _list(items, tag):
+    out = []
+    for i in items:
+        lines = [l.rstrip() for l in _TAG.sub("", _BREAK.sub("\n", i)).split("\n") if l.strip()]
+        if lines:
+            out.append(lines)
+    if tag == "ol" and all(len(i) == 1 and len(i[0]) < 40 for i in out):
+        line = [" ".join(i[0].split()) for i in out]
+        if sum(map(len, line)) < 100:
+            return "\n%s\n" % ("; " if any(" " in l for l in line) else ", ").join(line)
+    lines = []
+    for n, i in enumerate(out, 1):
+        sign = "\u2022 " if tag == "ul" else "%d. " % n if len(out) > 1 else ""
+        lines += [(sign if k == 0 else " " * len(sign)) + l for k, l in enumerate(i)]
+    return "\n%s\n" % "\n".join(lines)
+
+
 def plain(text, kind="m"):
     """An article as plain lines. kind is the letter of StarDict."""
     if kind in "ghxkw":
         text = re.sub(r"(?is)<(style|script)\b.*?</\1>", "", text)
         if kind == "h":
-            text = re.sub(r"\s*\n\s*", " ", text)
-            text = re.sub(r"(?i)<li\b[^>]*>", "\n\u2022 ", text)
-            text = re.sub(r"(?i)</t[dh]>", "  ", text)
+            text = _lists(re.sub(r"(?i)</t[dh]>", "  ", re.sub(r"\s*\n\s*", " ", text)))
         text = html.unescape(_TAG.sub("", _BREAK.sub("\n", text)))
     out = []
     for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         lead = len(line) - len(line.lstrip(" \t"))
         line = " ".join(line.split())
         if line and line != "\u2022":
-            out.append((0 if kind in "gh" else lead, line))
+            out.append((0 if kind == "g" else lead, line))
     least = min([lead for lead, _l in out] or [0])
+    if out and kind == "h":                 # FreeDict can give ten pronunciations
+        out[0] = out[0][0], re.sub(r"^((?:/[^/]+/, ){3}).*/$", lambda m: m.group(1)[:-2], out[0][1])
     return "\n".join(" " * min(6, lead - least) + line for lead, line in out)
 
 
