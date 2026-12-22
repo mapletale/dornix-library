@@ -11,7 +11,7 @@ from .i18n import _, get_language
 from .plugins import explain
 from .registry import registry
 from .textutil import display_width
-from .ui import _human, _wrap, clip
+from .ui import _human, _wrap, clip, state_text
 
 PATIENCE = 3                # seconds to wait for the plugins when the own dictionaries have the word
 PHRASE = 8                  # words of a selection that are looked up one by one if there is no such phrase
@@ -107,8 +107,13 @@ class Translator:
             return True
         have = dictionaries.installed()[0]
         if have:
-            self.ui.message(_("Translation"), _("All the dictionaries are switched off: Library, Dictionaries."))
-            return False
+            if not self.ui.confirm(_("Translation"), _("All your dictionaries are switched off. Switch them on?") + "\n\n" +
+                                   "\n".join(d.name for d in have)):
+                return False
+            ids = [d.id for d in have]
+            self.app.cfg["dictionaries_off"] = [i for i in self.app.cfg["dictionaries_off"] if i not in ids]
+            config.save_config(self.app.cfg)
+            return True
         if self.ui.confirm(_("Translation"), _("There are no dictionaries yet. Choose one now? They are free and "
                                                "work without the internet.")):
             Dictionaries(self.app).run()
@@ -176,7 +181,7 @@ class Dictionaries:
         while True:
             found, bad = dictionaries.installed()
             off = self.app.cfg["dictionaries_off"]
-            items = ["%s  %s%s" % (" " if d.id in off else "\u221a", d.name, self._about(d)) for d in found]
+            items = [state_text("off" if d.id in off else "on") + d.name + self._about(d) for d in found]
             items += ["!  %s: %s" % (n, _(why)) for n, why in bad]
             n = len(items)
             items += [(_("Download from FreeDict..."), "dir"), (_("Add from a file..."), "dir")]
@@ -184,10 +189,10 @@ class Dictionaries:
             if i is None:
                 return
             sel = i
-            if i == n:
-                self.download()
-            elif i == n + 1:
-                self.from_file()
+            if i >= n:
+                self.download() if i == n else self.from_file()
+                # the list has grown: the cursor must not end up on a dictionary
+                sel = i - n + sum(map(len, dictionaries.installed()))
             elif i < len(found):
                 self._one(found[i])
             elif self.ui.confirm(bad[i - len(found)][0], _("Delete this dictionary?"), default=1, cancel=False):
@@ -199,13 +204,24 @@ class Dictionaries:
         return "  (%s)" % ", ".join(p for p in parts if p)
 
     def _one(self, d):
+        """What can be done with a dictionary. The first line, which a second Enter chooses, does no harm."""
         off = self.app.cfg["dictionaries_off"]
-        about = d.about[:600] + ("..." if len(d.about) > 600 else "")
-        what = self.ui.confirm(d.name, (self._about(d).strip(" ()") + "\n\n" + about).strip(), (
-            (_("&On/off"), "switch"), (_("&Delete"), "drop"), (_("&Cancel"), None)))
-        if what == "switch":
-            self.app.cfg["dictionaries_off"] = [i for i in off if i != d.id] if d.id in off else off + [d.id]
+        about = (_("About the dictionary..."), "about")
+        items = [(_("Switch on"), "on"), about] if d.id in off else [
+            (_("Look up a word..."), "word"), about, (_("Switch off"), "off")]
+        items.append((_("Delete..."), "drop"))
+        i = self.ui.choose(d.name, [t for t, _w in items], hint=_("Enter - choose, Esc - back"))
+        what = None if i is None else items[i][1]
+        if what == "word":
+            t = Translator(self.app)
+            t.show(t.ask())
+        elif what == "about":
+            text = self._about(d).strip(" ()") + "\n\n" + d.about
+            self.ui.view_text(d.name, "\n".join(l for p in text.split("\n") for l in _wrap(p, 66) or [""]))
+        elif what in ("on", "off"):
+            self.app.cfg["dictionaries_off"] = [x for x in off if x != d.id] + [d.id] * (what == "off")
             config.save_config(self.app.cfg)
+            self.app.message((_("Switched on: %s") if what == "on" else _("Switched off: %s")) % d.name)
         elif what == "drop" and self.ui.confirm(d.name, _("Delete this dictionary?"), default=1, cancel=False):
             os.remove(d.path)
 

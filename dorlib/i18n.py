@@ -53,8 +53,6 @@ RU = {
         'Ключ API (бесплатно создаётся в Google Cloud Console):',
     'All books':
         'Все книги',
-    'All the sources are switched off: Library, Sources of facts.':
-        'Все источники выключены: Библиотека, Источники сведений.',
     'Asking: %s':
         'Запрос: %s',
     'Book %d of %d':
@@ -459,14 +457,12 @@ RU = {
     '&Close': '&Закрыть',
     '&Dictionaries...': 'С&ловари...',
     '&Manage plugins...': '&Управление плагинами...',
-    '&On/off': '&Включить/выключить',
     '&Plugins': '&Плагины',
     'A number is needed here.': 'Здесь нужно число.',
     'A plugin is a file with the ending .py or a folder. How to write one: github.com/mapletale/dornix-library, docs/plugins.md':
         'Плагин - это файл с окончанием .py или папка. Как его написать: github.com/mapletale/dornix-library, docs/plugins.md',
     'Add from a file...': 'Добавить из файла...',
     'Adding: %d of %d words': 'Добавляется: %d из %d слов',
-    'All the dictionaries are switched off: Library, Dictionaries.': 'Все словари выключены: Библиотека, Словари.',
     'Another word...': 'Другое слово...',
     'Author: %s': 'Автор: %s',
     'Book format': 'Формат книг',
@@ -492,7 +488,6 @@ RU = {
     'Load again': 'Загрузить заново',
     'Loading the plugin: %s': 'Загружается плагин: %s',
     'Log': 'Журнал',
-    'More sources: Plugins, Manage plugins': 'Другие источники: Плагины, Управление плагинами',
     'Plugin: %s': 'Плагин: %s',
     'Plugin: a .py or .zip file': 'Плагин: файл .py или .zip',
     'Plugins': 'Плагины',
@@ -535,6 +530,18 @@ RU = {
     'there is no dictionary in the archive': 'в архиве нет словаря',
     'this is not a dictionary': 'это не словарь',
     'this is not a plugin': 'это не плагин',
+    'About the dictionary...': 'О словаре...',
+    'All the sources are switched off. Choose the ones to use?':
+        'Все источники выключены. Выбрать, какие включить?',
+    'All your dictionaries are switched off. Switch them on?': 'Все ваши словари выключены. Включить их?',
+    'Enter - on/off, Esc - done. More sources: menu Plugins':
+        'Enter - вкл/выкл, Esc - готово. Ещё источники: меню Плагины',
+    'Look up a word...': 'Найти слово...',
+    'Switched off: %s': 'Выключено: %s',
+    'Switched on: %s': 'Включено: %s',
+    'error': 'ошибка',
+    'off': 'выкл',
+    'on': 'вкл',
 }
 
 FR = {
@@ -564,8 +571,6 @@ FR = {
         'Clé API (créée gratuitement dans Google Cloud Console) :',
     'All books':
         'Tous les livres',
-    'All the sources are switched off: Library, Sources of facts.':
-        "Toutes les sources sont désactivées : Bibliothèque, Sources d'informations.",
     'Asking: %s':
         'Interrogation : %s',
     'Book %d of %d':
@@ -973,15 +978,12 @@ FR = {
     '&Close': '&Fermer',
     '&Dictionaries...': 'Dictio&nnaires...',
     '&Manage plugins...': '&Gérer les extensions...',
-    '&On/off': 'Ac&tiver/désactiver',
     '&Plugins': '&Extensions',
     'A number is needed here.': 'Il faut un nombre ici.',
     'A plugin is a file with the ending .py or a folder. How to write one: github.com/mapletale/dornix-library, docs/plugins.md':
         'Une extension est un fichier .py ou un dossier. Comment en écrire une : github.com/mapletale/dornix-library, docs/plugins.md',
     'Add from a file...': 'Ajouter depuis un fichier...',
     'Adding: %d of %d words': 'Ajout : %d mots sur %d',
-    'All the dictionaries are switched off: Library, Dictionaries.':
-        'Tous les dictionnaires sont désactivés : Bibliothèque, Dictionnaires.',
     'Another word...': 'Un autre mot...',
     'Author: %s': 'Auteur : %s',
     'Book format': 'Format de livre',
@@ -1008,7 +1010,6 @@ FR = {
     'Load again': 'Recharger',
     'Loading the plugin: %s': "Chargement de l'extension : %s",
     'Log': 'Journal',
-    'More sources: Plugins, Manage plugins': 'Autres sources : Extensions, Gérer les extensions',
     'Plugin: %s': 'Extension : %s',
     'Plugin: a .py or .zip file': 'Extension : un fichier .py ou .zip',
     'Plugins': 'Extensions',
@@ -1051,6 +1052,19 @@ FR = {
     'there is no dictionary in the archive': "il n'y a pas de dictionnaire dans l'archive",
     'this is not a dictionary': "ce n'est pas un dictionnaire",
     'this is not a plugin': "ce n'est pas une extension",
+    'About the dictionary...': 'À propos du dictionnaire...',
+    'All the sources are switched off. Choose the ones to use?':
+        'Toutes les sources sont désactivées. Choisir celles à utiliser ?',
+    'All your dictionaries are switched off. Switch them on?':
+        'Tous vos dictionnaires sont désactivés. Les activer ?',
+    'Enter - on/off, Esc - done. More sources: menu Plugins':
+        'Entrée : activer ou non, Échap : fin. Plus : menu Extensions',
+    'Look up a word...': 'Chercher un mot...',
+    'Switched off: %s': 'Désactivé : %s',
+    'Switched on: %s': 'Activé : %s',
+    'error': 'erreur',
+    'off': 'non',
+    'on': 'oui',
 }
 
 _TABLES = {"ru": RU, "fr": FR}

@@ -7,7 +7,7 @@ from .card import FIELDS, shown
 from .i18n import _, N_
 from .registry import registry
 from .textutil import display_width
-from .ui import clip
+from .ui import clip, state_text
 
 PATIENCE = 5                # seconds to wait for the other sites when something is found
 LABELS = dict(FIELDS)
@@ -30,8 +30,12 @@ class Finder:
         app, changed = self.app, 0
         title = _("Find facts online")
         if not self.sources:
-            self.ui.message(title, _("All the sources are switched off: Library, Sources of facts."))
-            return 0
+            if not self.ui.confirm(title, _("All the sources are switched off. Choose the ones to use?"), cancel=False):
+                return 0
+            choose_sources(app)
+            self.sources = [s for s in registry.sources if sources.usable(s, app.cfg)]
+            if not self.sources:
+                return 0
         if not app.cfg["online"]:
             if not self.ui.confirm(title, _(
                     "The title, the author and the ISBN of the book will be sent to: %s. Nothing else is "
@@ -185,7 +189,7 @@ def choose_sources(app):
         return sources.settings(s, app.cfg).get(s.needs) if s.needs else True
 
     def lines():
-        return [("\u221a" if sources.usable(s, app.cfg) else " ",
+        return [(state_text("on" if sources.usable(s, app.cfg) else "off")[:-2],
                  s.name + ("" if key_of(s) else "  " + _("(needs a free key)"))) for s in found]
 
     def toggle(i):
@@ -203,4 +207,4 @@ def choose_sources(app):
         off = [n for n in off if n != s.name]
         app.cfg["sources_off"] = off if on else off + [s.name]
         config.save_config(app.cfg)
-    app.ui.check_list(_("Sources of facts"), lines, toggle, hint=_("More sources: Plugins, Manage plugins"))
+    app.ui.check_list(_("Sources of facts"), lines, toggle, hint=_("Enter - on/off, Esc - done. More sources: menu Plugins"))

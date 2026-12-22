@@ -6,10 +6,20 @@ import stat
 import time
 
 from . import net
-from .i18n import _
+from .i18n import _, N_
 from .query import fold
 from .textutil import (display_width, char_width, to_latin, to_cyrillic, word_left, word_right,
                        wrap_points, x_to_col)
+
+
+STATES = {"on": N_("on"), "off": N_("off"), "failed": N_("error")}
+
+
+def state_text(state):
+    """on, off or error in words, as a column of a list."""
+    names = {k: _(v) for k, v in STATES.items()}
+    room = max(map(len, names.values()))
+    return names[state].ljust(room) + "  "
 
 
 def clip(s, w):

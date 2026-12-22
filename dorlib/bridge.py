@@ -10,7 +10,7 @@ import threading
 from . import bookinfo, books, library, notes, scan
 from .i18n import _
 from .plugins import PluginError, log_path
-from .ui import _wrap
+from .ui import _wrap, state_text
 
 LISTS = bookinfo.LISTS + ("tags",)
 WRITABLE = bookinfo.FIELDS + ("tags", "rating", "status", "note")
@@ -169,8 +169,6 @@ class Bridge:
 class PluginList:
     """Plugins, Manage plugins: switch on and off, settings, install, delete."""
 
-    MARKS = {"on": "\u221a", "off": " ", "failed": "!"}
-
     def __init__(self, app):
         self.app, self.ui, self.all = app, app.ui, app.plugins
 
@@ -180,7 +178,7 @@ class PluginList:
             items = []
             for p in self.all.plugins:
                 about = _(p.error) if p.error else p.description
-                items.append("%s  %s%s%s" % (self.MARKS[p.state], p.name, " " + p.version if p.version else "",
+                items.append("%s%s%s%s" % (state_text(p.state), p.name, " " + p.version if p.version else "",
                                               "  - " + about if about else ""))
             n = len(items)
             hint = _("The program was started without plugins") if self.all.safe else _("Enter - open, Esc - back")
@@ -201,19 +199,20 @@ class PluginList:
     def one(self, p):
         i = 0
         while p in self.all.plugins:
-            items = [(_("Switch off") if p.state == "on" else _("Switch on"), "switch")]
+            # the first line, which a second Enter chooses, does no harm
+            items = [(_("Switch on"), "on")] if p.state == "off" else []
             if p.state == "on" and p.options:
                 items.append((_("Settings..."), "options"))
             items.append((_("Details..."), "details"))
             if p.state != "off":
-                items.append((_("Load again"), "reload"))
+                items += [(_("Load again"), "on"), (_("Switch off"), "off")]
             items.append((_("Delete..."), "drop"))
             i = self.ui.choose(p.name, [t for t, _w in items], i, hint=_("Enter - choose, Esc - back"))
             if i is None:
                 return
             what = items[i][1]
-            if what in ("switch", "reload"):
-                self.switch(p, what == "reload" or p.state != "on")
+            if what in ("on", "off"):
+                self.switch(p, what == "on")
                 return
             if what == "options":
                 self.options(p)
@@ -230,6 +229,8 @@ class PluginList:
             self.ui.message(p.name, _(p.error), error=True)
         elif on:
             self.app.message(_("The plugin works: %s") % p.name)
+        else:
+            self.app.message(_("Switched off: %s") % p.name)
 
     def details(self, p):
         kinds = {"sources": _("Source of facts"), "dictionaries": _("Dictionary"), "commands": _("Command"),
