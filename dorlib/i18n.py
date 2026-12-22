@@ -1,0 +1,738 @@
+"""Interface translation. Source strings are English; Russian and French are tables."""
+
+LANGUAGES = [("en", "English"), ("ru", "Русский"), ("fr", "Français")]
+
+_lang = "en"
+
+
+def set_language(lang):
+    global _lang
+    _lang = lang if lang in _TABLES or lang == "en" else "en"
+
+
+def get_language():
+    return _lang
+
+
+def _(s):
+    """Translate a string into the current language."""
+    if _lang == "en":
+        return s
+    return _TABLES[_lang].get(s, s)
+
+
+def N_(s):
+    """Mark a string for translation (translated later, when shown)."""
+    return s
+
+
+RU = {
+    'no answer': 'нет ответа',
+    'The annotation did not arrive: %s': 'Аннотация не пришла: %s',
+    '%s is opened in another program':
+        '%s открыта в другой программе',
+    '&Book panel':
+        'Панель &книги',
+    '&Change':
+        '&Изменить',
+    '&Delete':
+        '&Удалить',
+    '&Delete the tag':
+        '&Удалить тег',
+    '&Rename':
+        '&Переименовать',
+    '&Tags of the library...':
+        '&Теги библиотеки...',
+    '&Tags panel':
+        'Панель &тегов',
+    '&Virtual libraries...':
+        '&Виртуальные библиотеки...',
+    '(needs a free key)':
+        '(нужен бесплатный ключ)',
+    'API key (made for free in Google Cloud Console):':
+        'Ключ API (бесплатно создаётся в Google Cloud Console):',
+    'All books':
+        'Все книги',
+    'All the sources are switched off: Library, Sources of facts.':
+        'Все источники выключены: Библиотека, Источники сведений.',
+    'Asking: %s':
+        'Запрос: %s',
+    'Book %d of %d':
+        'Книга %d из %d',
+    'Books of this type cannot be read here yet, and no other program was found to open them. The file:\n%s':
+        'Книги этого типа здесь пока нельзя читать, а другая программа для них не найдена. Файл:\n%s',
+    'Books that match the search (F1 on the list explains):':
+        'Книги, подходящие под запрос (правила - F1 в списке):',
+    'Books with any of the tags':
+        'Книги с любым из тегов',
+    'Books with this tag: %d':
+        'Книг с этим тегом: %d',
+    'Change or delete':
+        'Изменить или удалить',
+    'Change or delete...':
+        'Изменить или удалить...',
+    'Change the search...':
+        'Изменить запрос...',
+    'Changed cards: %d':
+        'Изменено карточек: %d',
+    'Enter - look closer, Esc - back':
+        'Enter - подробнее, Esc - назад',
+    'Enter - on/off or save, Esc - back':
+        'Enter - отметить или сохранить, Esc - назад',
+    'Enter - on/off, letters - filter, Esc - done':
+        'Enter - отметить, буквы - фильтр, Esc - готово',
+    'Enter - open, Esc - back':
+        'Enter - открыть, Esc - назад',
+    'Enter - rename or remove, Esc - back':
+        'Enter - переименовать или удалить, Esc - назад',
+    'Facts &from the file again':
+        'Св&едения из файла заново',
+    'Find facts &online...':
+        '&Найти сведения в сети...',
+    'Find facts online':
+        'Поиск сведений в сети',
+    'Formats':
+        'Форматы',
+    'Languages':
+        'Языки',
+    'Leave this book as it is':
+        'Оставить эту книгу как есть',
+    'New from a search...':
+        'Новая по запросу...',
+    'New from tags...':
+        'Новая по тегам...',
+    'New name (a name that exists joins the two tags):':
+        'Новое имя (имя другого тега объединит их):',
+    'New: %s':
+        'Новый: %s',
+    'Nothing was found':
+        'Ничего не найдено',
+    'Plugins: %s':
+        'Плагины: %s',
+    'Read again: %d of %d':
+        'Прочитано заново: %d из %d',
+    'Reading: %d of %d':
+        'Чтение: %d из %d',
+    'S&ources of facts...':
+        '&Источники сведений...',
+    'Save the marked fields':
+        'Сохранить отмеченные поля',
+    'Sources of facts':
+        'Источники сведений',
+    'Ta&gs...':
+        '&Теги...',
+    'Tags of the library':
+        'Теги библиотеки',
+    'Tags: %d books':
+        'Теги: книг - %d',
+    'The card already has all of this.':
+        'В карточке всё это уже есть.',
+    'The panel is shown when the window has at least %d columns':
+        'Панель видна, когда в окне не меньше %d столбцов',
+    'The title, the author and the ISBN of the book will be sent to: %s. Nothing else is sent, and only when you search. Continue?':
+        'Название, автор и ISBN книги будут отправлены в: %s. Больше ничего не отправляется, и только когда вы ищете. Продолжить?',
+    'There are no tags yet. Ctrl+T adds them to a book.':
+        'Тегов пока нет. Добавить их книге: Ctrl+T.',
+    'There is already a virtual library with this name. Replace it?':
+        'Виртуальная библиотека с таким именем уже есть. Заменить её?',
+    'This virtual library is empty.':
+        'Эта виртуальная библиотека пуста.',
+    'Type a new tag or a part of a name. Enter - on/off, Esc - done':
+        'Введите новый тег или часть имени. Enter - отметить, Esc - готово',
+    'Virtual libraries':
+        'Виртуальные библиотеки',
+    'Virtual library':
+        'Виртуальная библиотека',
+    'nothing was found':
+        'ничего не найдено',
+    'now: %s':
+        'сейчас: %s',
+    'the answer cannot be understood':
+        'непонятный ответ',
+    'the contents do not match the file type':
+        'содержимое не соответствует типу файла',
+    'too many requests, try again later':
+        'слишком много запросов, попробуйте позже',
+    'Book card': 'Карточка книги',
+    'Sort by': 'Сортировать по',
+    '  (without text files)': '  (без текстовых файлов)',
+    ' %d of %d ': ' %d из %d ',
+    ' Enter edit  Del as in the file  F3 read  F5 cover  F7 online  Esc back   * edited by you':
+        ' Enter изменить  Del как в файле  F3 читать  F5 обложка  F7 в сети  Esc назад   * изменено вами',
+    ' Enter edit in all the books  Del as in the file  F7 online  Esc back   * edited by you':
+        ' Enter изменить во всех книгах  Del как в файле  F7 в сети  Esc назад   * изменено вами',
+    ' Marked: %d ': ' Отмечено: %d ',
+    ' Page %s of %d  %d%% ': ' Страница %s из %d  %d%% ',
+    '%d of %d, new books: %d': '%d из %d, новых книг: %d',
+    '%s\n\n%s\n\nThe file will be deleted for good. Delete it?':
+        '%s\n\n%s\n\nФайл будет удалён навсегда. Удалить?',
+    '%s\n\nThe file stays on the disk. The card can be returned: Library, Removed books.':
+        '%s\n\nФайл останется на диске. Карточку можно вернуть: Библиотека, Убранные книги.',
+    '%s\n%s\n\nIs it a new version of the same book? Its card and the place in it will be kept.':
+        '%s\n%s\n\nЭто новая версия той же книги? Её карточка и место чтения сохранятся.',
+    '%s\nTake text files too (TXT, HTML, Markdown)? Answer No if the folder has many files that are not books.':
+        '%s\nБрать и текстовые файлы (TXT, HTML, Markdown)? Ответьте «Нет», если в папке много файлов, которые не книги.',
+    '%s (separate with a semicolon):': '%s (через точку с запятой):',
+    '&About': '&О программе',
+    '&Add a book...': '&Добавить книгу...',
+    '&Another book': '&Другая книга',
+    '&Book': '&Книга',
+    '&Cancel': '&Отмена',
+    '&Card...': '&Карточка...',
+    '&Color theme...': '&Цветовая тема...',
+    '&Continue reading...': '&Продолжить чтение...',
+    '&Delete the file from disk...': '&Удалить файл с диска...',
+    '&Folders...': '&Папки...',
+    '&Function key bar': 'Строка &функциональных клавиш',
+    '&Help': '&Справка',
+    '&Keys and commands': '&Клавиши и команды',
+    '&Language...': '&Язык / Language...',
+    '&Later': '&Позже',
+    '&Library': '&Библиотека',
+    '&Mark': '&Отметить',
+    '&Mouse': '&Мышь',
+    '&No': '&Нет',
+    '&Read': '&Читать',
+    '&Removed books...': '&Убранные книги...',
+    '&Reverse the order': 'О&братный порядок',
+    '&Same book': '&Та же книга',
+    '&Scan folders': '&Сканировать папки',
+    '&Sort...': '&Сортировка...',
+    '&Status...': '&Статус...',
+    '&Stop scanning it': '&Не сканировать её',
+    '&Text files on/off': '&Текстовые файлы вкл/выкл',
+    '&Unmark all': 'С&нять отметки',
+    '&View': '&Вид',
+    '&Where is the file...': '&Где файл...',
+    '&Yes': '&Да',
+    '(all: %d) ': '(всего: %d) ',
+    '. (choose this folder)': '. (выбрать эту папку)',
+    '<- -> turn  Tab contents  / find  G page  J justify  Esc close ':
+        '<- -> листать  Tab оглавление  / поиск  G страница  J по ширине  Esc закрыть ',
+    '<DIR>': '<ПАПКА>',
+    '<UP>': '<ВВЕРХ>',
+    '<different>': '<разные>',
+    'About': 'О программе',
+    'Add': 'Добав.',
+    'Add a book': 'Добавить книгу',
+    'Add a folder...': 'Добавить папку...',
+    'Added: %d': 'Добавлено: %d',
+    'Adding...': 'Добавляю...',
+    'Annotation': 'Аннотация',
+    'Author': 'Автор',
+    'Authors': 'Авторы',
+    'Books without a file: %d': 'Книг без файла: %d',
+    'Books: %d': 'Книг: %d',
+    'Building the list of books: %d of %d': 'Строю список книг: %d из %d',
+    'Cannot open the book:\n%s\n%s': 'Не удалось открыть книгу:\n%s\n%s',
+    'Card': 'Карт.',
+    'Card files that cannot be read (they are left as they are):':
+        'Файлы карточек, которые не читаются (они не тронуты):',
+    'Card: %d books': 'Карточка: книг %d',
+    'Classic (Lexicon)': 'Классическая (Лексикон)',
+    'Clear this field in %d books?': 'Очистить это поле у книг: %d?',
+    'Color theme': 'Цветовая тема',
+    'Contents': 'Оглавление',
+    'Continue reading': 'Продолжить чтение',
+    'Could not be read: %d': 'Не удалось прочитать: %d',
+    'Could not be read: %d (the list is next)': 'Не удалось прочитать: %d (список дальше)',
+    'Cover': 'Обложка',
+    'Date added': 'Дата добавления',
+    'Delete the file from disk': 'Удалить файл с диска',
+    'Discard the changes?': 'Отбросить изменения?',
+    'Dornix Library - a console book library and reader.':
+        'Dornix Library: консольная библиотека и чтение книг.',
+    'E&xit': 'В&ыход',
+    'Enter - OK   Esc - cancel   Tab - next field':
+        'Enter - OK   Esc - отмена   Tab - следующее поле',
+    'Enter - change, Esc - back': 'Enter - изменить, Esc - назад',
+    'Enter - go to chapter, Esc - back': 'Enter - перейти к главе, Esc - назад',
+    'Enter - open  Backspace - up  Esc - cancel  ~ - home':
+        'Enter - открыть  Backspace - вверх  Esc - отмена  ~ - домой',
+    'Enter - read, Esc - back': 'Enter - читать, Esc - назад',
+    'Enter - return to the library': 'Enter - вернуть в библиотеку',
+    'Error': 'Ошибка',
+    'Esc - stop': 'Esc - остановить',
+    'F10 - menu, F1 - help': 'F10 - меню, F1 - справка',
+    'F2 - choose a folder with books and scan it':
+        'F2 - выбрать папку с книгами и просканировать её',
+    'F2 - save   Esc - cancel   Enter - new line':
+        'F2 - сохранить   Esc - отмена   Enter - новая строка',
+    'F3 - add one book': 'F3 - добавить одну книгу',
+    'File': 'Файл',
+    'Files checked: %d': 'Проверено файлов: %d',
+    'Filter: ': 'Фильтр: ',
+    'Find': 'Поиск',
+    'Finished': 'Прочитана',
+    'Folder with books': 'Папка с книгами',
+    'Folders to scan': 'Папки для сканирования',
+    'Format': 'Формат',
+    'Genres': 'Жанры',
+    'Go to page': 'Перейти к странице',
+    'Help': 'Помощь',
+    'ISBN': 'ISBN',
+    'Key %s is not assigned': 'Клавиша %s не назначена',
+    'Keys and commands': 'Клавиши и команды',
+    'L&ist': 'Спис&ок',
+    'Language': 'Язык',
+    'Last opened': 'Последнее чтение',
+    'Library: %s': 'Библиотека: %s',
+    'Light': 'Светлая',
+    'Looking for files...': 'Ищу файлы...',
+    'Mark &all on the list': 'Отметить &все в списке',
+    'Marked: %d': 'Отмечено: %d',
+    'Menu': 'Меню',
+    'Missing': 'Нет файла',
+    'Modern dark': 'Современная тёмная',
+    'Moved, copied or updated: %d': 'Перемещено, скопировано, обновлено: %d',
+    'Name:': 'Имя:',
+    'New books: %d': 'Новых книг: %d',
+    'No program to show pictures was found. The cover is saved to the file:\n%s':
+        'Не нашлось программы для показа картинок. Обложка сохранена в файл:\n%s',
+    'No rating': 'Без оценки',
+    'No. in series': 'Номер в серии',
+    'Not found: %s': 'Не найдено: %s',
+    'Not started': 'Не начата',
+    'Nothing matches the filter. Esc clears it.':
+        'Под фильтр ничего не подходит. Esc очистит его.',
+    'On hold': 'Отложена',
+    'Opening the book...': 'Открываю книгу...',
+    'Page (1-%d) or percent (50%%):': 'Страница (1-%d) или процент (50%%):',
+    'Percent read': 'Процент прочитанного',
+    'Personal note': 'Личная заметка',
+    'Publisher': 'Издательство',
+    'Ra&ting...': '&Оценка...',
+    'Rating': 'Оценка',
+    'Re&move from the library': 'У&брать из библиотеки',
+    'Read': 'Чтение',
+    'Reading': 'Читаю',
+    'Reading mode': 'Режим чтения',
+    'Recent': 'Недавн.',
+    'Remove': 'Убрать',
+    'Remove from the library': 'Убрать из библиотеки',
+    'Removed books': 'Убранные книги',
+    'Right, PgDn, Space - next page\nLeft, PgUp, Backspace - previous page\nHome / End - start / end of the book\nTab - contents, G - go to page, / - find, N - find next\nJ - justify lines, + / - page width, 1 / 2 / 0 - one page, two pages, auto\nEsc or Q - close the book (the place is remembered)':
+        'Вправо, PgDn, Пробел - следующая страница\nВлево, PgUp, Backspace - предыдущая\nHome / End - начало / конец книги\nTab - оглавление, G - перейти к странице, / - поиск, N - искать дальше\nJ - выравнивание по ширине, + / - ширина страницы, 1 / 2 / 0 - одна страница, разворот, авто\nEsc или Q - закрыть книгу (место запоминается)',
+    'Same for a&ll': 'Так для &всех',
+    'Scan': 'Скан.',
+    'Scan the folders now?': 'Просканировать папки сейчас?',
+    'Scanning': 'Сканирование',
+    'Scanning finished.': 'Сканирование закончено.',
+    'Scanning was stopped.': 'Сканирование остановлено.',
+    'Search wrapped to the start of the book': 'Поиск продолжен с начала книги',
+    'Series': 'Серия',
+    'Settings: %s': 'Настройки: %s',
+    'Show co&ver': 'Показать обло&жку',
+    'Sort': 'Сорт.',
+    'Start typing to filter': 'Начните печатать для фильтра',
+    'Status': 'Статус',
+    'Stop scanning? The books already found stay in the library.':
+        'Остановить сканирование? Уже найденные книги останутся в библиотеке.',
+    'Tags': 'Теги',
+    'Terminal colors': 'Цвета терминала',
+    'Text:': 'Текст:',
+    'The book is inside an archive with other books:\n%s':
+        'Книга лежит в архиве вместе с другими:\n%s',
+    'The books already found stay in the library in any case.':
+        'Уже найденные книги в любом случае останутся в библиотеке.',
+    'The card cannot be read.': 'Карточка не читается.',
+    'The contents of this file are different. Is it a new version of the same book?':
+        'Содержимое этого файла другое. Это новая версия той же книги?',
+    'The cover is opened in another program': 'Обложка открыта в другой программе',
+    'The file has changed': 'Файл изменился',
+    'The file is already missing.': 'Файла и так уже нет.',
+    'The file is deleted': 'Файл удалён',
+    'The file is found': 'Файл найден',
+    'The file of this book is missing. Show where it is now?':
+        'Файл этой книги пропал. Показать, где он теперь?',
+    'The last page. Mark the book as finished?':
+        'Последняя страница. Отметить книгу прочитанной?',
+    'The library is empty.': 'Библиотека пуста.',
+    'The old place was not found in the text; starting from the beginning':
+        'Прежнее место в тексте не нашлось; открываю с начала',
+    'There are no removed books.': 'Убранных книг нет.',
+    'This book has no chapters.': 'В этой книге нет глав.',
+    'This book has no cover, or its file is missing.':
+        'У этой книги нет обложки или пропал её файл.',
+    'This book is already in the library': 'Эта книга уже есть в библиотеке',
+    'This book is protected (DRM). The library can keep its card, but cannot open it.':
+        'Книга защищена (DRM). Библиотека хранит её карточку, но открыть не может.',
+    'This is the file of another book.': 'Это файл другой книги.',
+    'Title': 'Название',
+    'Where is the file': 'Где файл',
+    'Window too small': 'Окно слишком мало',
+    'Year': 'Год',
+    'You have not opened any books yet.': 'Вы ещё не открывали ни одной книги.',
+    '[missing] ': '[нет файла] ',
+    'books to add (one book is opened at once) or folders to scan':
+        'книги, которые нужно добавить (одна сразу откроется), или папки для сканирования',
+    'damaged file: %s': 'файл повреждён: %s',
+    'dorli: a terminal is required\n': 'dorli: нужен терминал\n',
+    'no book inside the archive': 'в архиве нет книги',
+    'no text found': 'текст не найден',
+    'not a text file': 'это не текстовый файл',
+    'not an EPUB: no package file': 'это не EPUB: нет файла описания',
+    'protected (DRM)': 'защищена (DRM)',
+    'the file has changed; scan the folder or show where the file is':
+        'файл изменился; просканируйте папку или укажите, где файл',
+    'the file is too large': 'файл слишком большой',
+    'the folder is not available': 'папка недоступна',
+    'this format is not supported yet': 'этот формат пока не поддерживается',
+}
+
+FR = {
+    'no answer': 'pas de réponse',
+    'The annotation did not arrive: %s': "L'annotation n'est pas arrivée : %s",
+    '%s is opened in another program':
+        '%s est ouvert dans un autre programme',
+    '&Book panel':
+        'Panneau du li&vre',
+    '&Change':
+        '&Modifier',
+    '&Delete':
+        '&Supprimer',
+    '&Delete the tag':
+        "&Supprimer l'étiquette",
+    '&Rename':
+        '&Renommer',
+    '&Tags of the library...':
+        'É&tiquettes de la bibliothèque...',
+    '&Tags panel':
+        'Panneau des éti&quettes',
+    '&Virtual libraries...':
+        'Bibliothèques &virtuelles...',
+    '(needs a free key)':
+        '(clé gratuite nécessaire)',
+    'API key (made for free in Google Cloud Console):':
+        'Clé API (créée gratuitement dans Google Cloud Console) :',
+    'All books':
+        'Tous les livres',
+    'All the sources are switched off: Library, Sources of facts.':
+        "Toutes les sources sont désactivées : Bibliothèque, Sources d'informations.",
+    'Asking: %s':
+        'Interrogation : %s',
+    'Book %d of %d':
+        'Livre %d sur %d',
+    'Books of this type cannot be read here yet, and no other program was found to open them. The file:\n%s':
+        "Ce type de livre ne peut pas encore être lu ici, et aucun autre programme n'a été trouvé pour l'ouvrir. Le fichier :\n%s",
+    'Books that match the search (F1 on the list explains):':
+        'Livres qui correspondent à la recherche (voir F1 dans la liste) :',
+    'Books with any of the tags':
+        "Livres avec l'une des étiquettes",
+    'Books with this tag: %d':
+        'Livres avec cette étiquette : %d',
+    'Change or delete':
+        'Modifier ou supprimer',
+    'Change or delete...':
+        'Modifier ou supprimer...',
+    'Change the search...':
+        'Modifier la recherche...',
+    'Changed cards: %d':
+        'Fiches modifiées : %d',
+    'Enter - look closer, Esc - back':
+        'Entrée - voir de près, Échap - retour',
+    'Enter - on/off or save, Esc - back':
+        'Entrée - cocher ou enregistrer, Échap - retour',
+    'Enter - on/off, letters - filter, Esc - done':
+        'Entrée - cocher, lettres - filtrer, Échap - terminé',
+    'Enter - open, Esc - back':
+        'Entrée - ouvrir, Échap - retour',
+    'Enter - rename or remove, Esc - back':
+        'Entrée - renommer ou supprimer, Échap - retour',
+    'Facts &from the file again':
+        'Relire les infor&mations du fichier',
+    'Find facts &online...':
+        'Chercher en l&igne...',
+    'Find facts online':
+        "Recherche d'informations en ligne",
+    'Formats':
+        'Formats',
+    'Languages':
+        'Langues',
+    'Leave this book as it is':
+        'Laisser ce livre tel quel',
+    'New from a search...':
+        "Nouvelle à partir d'une recherche...",
+    'New from tags...':
+        "Nouvelle à partir d'étiquettes...",
+    'New name (a name that exists joins the two tags):':
+        'Nouveau nom (un nom existant réunit les deux) :',
+    'New: %s':
+        'Nouveau : %s',
+    'Nothing was found':
+        "Rien n'a été trouvé",
+    'Plugins: %s':
+        'Extensions : %s',
+    'Read again: %d of %d':
+        'Relus : %d sur %d',
+    'Reading: %d of %d':
+        'Lecture : %d sur %d',
+    'S&ources of facts...':
+        "S&ources d'informations...",
+    'Save the marked fields':
+        'Enregistrer les champs cochés',
+    'Sources of facts':
+        "Sources d'informations",
+    'Ta&gs...':
+        'Éti&quettes...',
+    'Tags of the library':
+        'Étiquettes de la bibliothèque',
+    'Tags: %d books':
+        'Étiquettes : %d livres',
+    'The card already has all of this.':
+        'La fiche contient déjà tout cela.',
+    'The panel is shown when the window has at least %d columns':
+        'Le panneau apparaît quand la fenêtre a au moins %d colonnes',
+    'The title, the author and the ISBN of the book will be sent to: %s. Nothing else is sent, and only when you search. Continue?':
+        "Le titre, l'auteur et l'ISBN du livre seront envoyés à : %s. Rien d'autre n'est envoyé, et seulement quand vous cherchez. Continuer ?",
+    'There are no tags yet. Ctrl+T adds them to a book.':
+        "Pas encore d'étiquettes. Ctrl+T en ajoute à un livre.",
+    'There is already a virtual library with this name. Replace it?':
+        'Une bibliothèque virtuelle porte déjà ce nom. La remplacer ?',
+    'This virtual library is empty.':
+        'Cette bibliothèque virtuelle est vide.',
+    'Type a new tag or a part of a name. Enter - on/off, Esc - done':
+        'Tapez une étiquette ou une partie du nom. Entrée - cocher, Échap - terminé',
+    'Virtual libraries':
+        'Bibliothèques virtuelles',
+    'Virtual library':
+        'Bibliothèque virtuelle',
+    'nothing was found':
+        "rien n'a été trouvé",
+    'now: %s':
+        'actuellement : %s',
+    'the answer cannot be understood':
+        'réponse incompréhensible',
+    'the contents do not match the file type':
+        'le contenu ne correspond pas au type du fichier',
+    'too many requests, try again later':
+        'trop de requêtes, réessayez plus tard',
+    'Book card': 'Fiche du livre',
+    'Sort by': 'Trier par',
+    '  (without text files)': '  (sans les fichiers texte)',
+    ' %d of %d ': ' %d sur %d ',
+    ' Enter edit  Del as in the file  F3 read  F5 cover  F7 online  Esc back   * edited by you':
+        ' Entrée modifier  Suppr comme dans le fichier  F3 lire  F5 couverture  F7 en ligne  Échap retour   * modifié par vous',
+    ' Enter edit in all the books  Del as in the file  F7 online  Esc back   * edited by you':
+        ' Entrée modifier dans tous les livres  Suppr comme dans le fichier  F7 en ligne  Échap retour   * modifié par vous',
+    ' Marked: %d ': ' Marqués : %d ',
+    ' Page %s of %d  %d%% ': ' Page %s sur %d  %d%% ',
+    '%d of %d, new books: %d': '%d sur %d, nouveaux livres : %d',
+    '%s\n\n%s\n\nThe file will be deleted for good. Delete it?':
+        '%s\n\n%s\n\nLe fichier sera supprimé définitivement. Le supprimer ?',
+    '%s\n\nThe file stays on the disk. The card can be returned: Library, Removed books.':
+        '%s\n\nLe fichier reste sur le disque. La fiche peut être rétablie : Bibliothèque, Livres retirés.',
+    '%s\n%s\n\nIs it a new version of the same book? Its card and the place in it will be kept.':
+        '%s\n%s\n\nEst-ce une nouvelle version du même livre ? Sa fiche et la position de lecture seront conservées.',
+    '%s\nTake text files too (TXT, HTML, Markdown)? Answer No if the folder has many files that are not books.':
+        '%s\nPrendre aussi les fichiers texte (TXT, HTML, Markdown) ? Répondez Non si le dossier contient beaucoup de fichiers qui ne sont pas des livres.',
+    '%s (separate with a semicolon):': '%s (séparés par un point-virgule) :',
+    '&About': 'À &propos',
+    '&Add a book...': '&Ajouter un livre...',
+    '&Another book': '&Autre livre',
+    '&Book': '&Livre',
+    '&Cancel': '&Annuler',
+    '&Card...': '&Fiche...',
+    '&Color theme...': '&Thème de couleurs...',
+    '&Continue reading...': '&Continuer la lecture...',
+    '&Delete the file from disk...': '&Supprimer le fichier du disque...',
+    '&Folders...': '&Dossiers...',
+    '&Function key bar': 'Barre des touches de &fonction',
+    '&Help': 'A&ide',
+    '&Keys and commands': '&Touches et commandes',
+    '&Language...': '&Langue / Language...',
+    '&Later': '&Plus tard',
+    '&Library': '&Bibliothèque',
+    '&Mark': '&Marquer',
+    '&Mouse': '&Souris',
+    '&No': '&Non',
+    '&Read': '&Lire',
+    '&Removed books...': 'Livres &retirés...',
+    '&Reverse the order': "&Inverser l'ordre",
+    '&Same book': '&Même livre',
+    '&Scan folders': '&Scanner les dossiers',
+    '&Sort...': 'T&rier...',
+    '&Status...': 'S&tatut...',
+    '&Stop scanning it': '&Ne plus le scanner',
+    '&Text files on/off': '&Fichiers texte oui/non',
+    '&Unmark all': '&Tout démarquer',
+    '&View': '&Affichage',
+    '&Where is the file...': '&Où est le fichier...',
+    '&Yes': '&Oui',
+    '(all: %d) ': '(total : %d) ',
+    '. (choose this folder)': '. (choisir ce dossier)',
+    '<- -> turn  Tab contents  / find  G page  J justify  Esc close ':
+        '<- -> tourner  Tab sommaire  / chercher  G page  J justifier  Échap fermer ',
+    '<DIR>': '<DOSS>',
+    '<UP>': '<HAUT>',
+    '<different>': '<différents>',
+    'About': 'À propos',
+    'Add': 'Ajouter',
+    'Add a book': 'Ajouter un livre',
+    'Add a folder...': 'Ajouter un dossier...',
+    'Added: %d': 'Ajoutés : %d',
+    'Adding...': 'Ajout...',
+    'Annotation': 'Résumé',
+    'Author': 'Auteur',
+    'Authors': 'Auteurs',
+    'Books without a file: %d': 'Livres sans fichier : %d',
+    'Books: %d': 'Livres : %d',
+    'Building the list of books: %d of %d': 'Construction de la liste : %d sur %d',
+    'Cannot open the book:\n%s\n%s': "Impossible d'ouvrir le livre :\n%s\n%s",
+    'Card': 'Fiche',
+    'Card files that cannot be read (they are left as they are):':
+        'Fiches illisibles (laissées telles quelles) :',
+    'Card: %d books': 'Fiche : %d livres',
+    'Classic (Lexicon)': 'Classique (Lexicon)',
+    'Clear this field in %d books?': 'Effacer ce champ dans %d livres ?',
+    'Color theme': 'Thème de couleurs',
+    'Contents': 'Sommaire',
+    'Continue reading': 'Continuer la lecture',
+    'Could not be read: %d': 'Illisibles : %d',
+    'Could not be read: %d (the list is next)': 'Illisibles : %d (la liste suit)',
+    'Cover': 'Couverture',
+    'Date added': "Date d'ajout",
+    'Delete the file from disk': 'Supprimer le fichier du disque',
+    'Discard the changes?': 'Abandonner les modifications ?',
+    'Dornix Library - a console book library and reader.':
+        'Dornix Library : bibliothèque et lecteur de livres en console.',
+    'E&xit': 'Q&uitter',
+    'Enter - OK   Esc - cancel   Tab - next field':
+        'Entrée - OK   Échap - annuler   Tab - champ suivant',
+    'Enter - change, Esc - back': 'Entrée - modifier, Échap - retour',
+    'Enter - go to chapter, Esc - back': 'Entrée - aller au chapitre, Échap - retour',
+    'Enter - open  Backspace - up  Esc - cancel  ~ - home':
+        'Entrée - ouvrir  Retour - haut  Échap - annuler  ~ - accueil',
+    'Enter - read, Esc - back': 'Entrée - lire, Échap - retour',
+    'Enter - return to the library': 'Entrée - remettre dans la bibliothèque',
+    'Error': 'Erreur',
+    'Esc - stop': 'Échap - arrêter',
+    'F10 - menu, F1 - help': 'F10 - menu, F1 - aide',
+    'F2 - choose a folder with books and scan it':
+        'F2 - choisir un dossier de livres et le scanner',
+    'F2 - save   Esc - cancel   Enter - new line':
+        'F2 - enregistrer   Échap - annuler   Entrée - nouvelle ligne',
+    'F3 - add one book': 'F3 - ajouter un livre',
+    'File': 'Fichier',
+    'Files checked: %d': 'Fichiers vérifiés : %d',
+    'Filter: ': 'Filtre : ',
+    'Find': 'Rechercher',
+    'Finished': 'Terminé',
+    'Folder with books': 'Dossier de livres',
+    'Folders to scan': 'Dossiers à scanner',
+    'Format': 'Format',
+    'Genres': 'Genres',
+    'Go to page': 'Aller à la page',
+    'Help': 'Aide',
+    'ISBN': 'ISBN',
+    'Key %s is not assigned': 'Touche %s non attribuée',
+    'Keys and commands': 'Touches et commandes',
+    'L&ist': 'Li&ste',
+    'Language': 'Langue',
+    'Last opened': 'Dernière lecture',
+    'Library: %s': 'Bibliothèque : %s',
+    'Light': 'Claire',
+    'Looking for files...': 'Recherche des fichiers...',
+    'Mark &all on the list': 'Marquer t&oute la liste',
+    'Marked: %d': 'Marqués : %d',
+    'Menu': 'Menu',
+    'Missing': 'Absent',
+    'Modern dark': 'Moderne sombre',
+    'Moved, copied or updated: %d': 'Déplacés, copiés ou mis à jour : %d',
+    'Name:': 'Nom :',
+    'New books: %d': 'Nouveaux livres : %d',
+    'No program to show pictures was found. The cover is saved to the file:\n%s':
+        'Aucun programme pour afficher les images. La couverture est enregistrée dans :\n%s',
+    'No rating': 'Sans note',
+    'No. in series': 'N° dans la série',
+    'Not found: %s': 'Introuvable : %s',
+    'Not started': 'Non commencé',
+    'Nothing matches the filter. Esc clears it.':
+        "Rien ne correspond au filtre. Échap l'efface.",
+    'On hold': 'En pause',
+    'Opening the book...': 'Ouverture du livre...',
+    'Page (1-%d) or percent (50%%):': 'Page (1-%d) ou pourcentage (50%%) :',
+    'Percent read': 'Pourcentage lu',
+    'Personal note': 'Note personnelle',
+    'Publisher': 'Éditeur',
+    'Ra&ting...': '&Note...',
+    'Rating': 'Note',
+    'Re&move from the library': '&Retirer de la bibliothèque',
+    'Read': 'Lu',
+    'Reading': 'En cours',
+    'Reading mode': 'Mode lecture',
+    'Recent': 'Récents',
+    'Remove': 'Retirer',
+    'Remove from the library': 'Retirer de la bibliothèque',
+    'Removed books': 'Livres retirés',
+    'Right, PgDn, Space - next page\nLeft, PgUp, Backspace - previous page\nHome / End - start / end of the book\nTab - contents, G - go to page, / - find, N - find next\nJ - justify lines, + / - page width, 1 / 2 / 0 - one page, two pages, auto\nEsc or Q - close the book (the place is remembered)':
+        'Droite, PgDn, Espace - page suivante\nGauche, PgUp, Retour arrière - page précédente\nDébut / Fin - début / fin du livre\nTab - sommaire, G - aller à la page, / - chercher, N - suivant\nJ - justifier, + / - largeur de page, 1 / 2 / 0 - une page, deux pages, auto\nÉchap ou Q - fermer le livre (la position est retenue)',
+    'Same for a&ll': 'Même chose pour &tous',
+    'Scan': 'Scanner',
+    'Scan the folders now?': 'Scanner les dossiers maintenant ?',
+    'Scanning': 'Analyse',
+    'Scanning finished.': 'Analyse terminée.',
+    'Scanning was stopped.': 'Analyse interrompue.',
+    'Search wrapped to the start of the book': 'Recherche reprise au début du livre',
+    'Series': 'Série',
+    'Settings: %s': 'Réglages : %s',
+    'Show co&ver': 'Afficher la cou&verture',
+    'Sort': 'Trier',
+    'Start typing to filter': 'Tapez pour filtrer',
+    'Status': 'Statut',
+    'Stop scanning? The books already found stay in the library.':
+        "Arrêter l'analyse ? Les livres déjà trouvés restent dans la bibliothèque.",
+    'Tags': 'Étiquettes',
+    'Terminal colors': 'Couleurs du terminal',
+    'Text:': 'Texte :',
+    'The book is inside an archive with other books:\n%s':
+        "Le livre est dans une archive avec d'autres livres :\n%s",
+    'The books already found stay in the library in any case.':
+        'Les livres déjà trouvés restent de toute façon dans la bibliothèque.',
+    'The card cannot be read.': 'La fiche est illisible.',
+    'The contents of this file are different. Is it a new version of the same book?':
+        'Le contenu de ce fichier est différent. Est-ce une nouvelle version du même livre ?',
+    'The cover is opened in another program':
+        'La couverture est ouverte dans un autre programme',
+    'The file has changed': 'Le fichier a changé',
+    'The file is already missing.': 'Le fichier est déjà absent.',
+    'The file is deleted': 'Le fichier est supprimé',
+    'The file is found': 'Le fichier est retrouvé',
+    'The file of this book is missing. Show where it is now?':
+        'Le fichier de ce livre est absent. Indiquer où il se trouve ?',
+    'The last page. Mark the book as finished?':
+        'Dernière page. Marquer le livre comme terminé ?',
+    'The library is empty.': 'La bibliothèque est vide.',
+    'The old place was not found in the text; starting from the beginning':
+        "L'ancienne position est introuvable ; reprise au début",
+    'There are no removed books.': 'Aucun livre retiré.',
+    'This book has no chapters.': "Ce livre n'a pas de chapitres.",
+    'This book has no cover, or its file is missing.':
+        "Ce livre n'a pas de couverture, ou son fichier est absent.",
+    'This book is already in the library': 'Ce livre est déjà dans la bibliothèque',
+    'This book is protected (DRM). The library can keep its card, but cannot open it.':
+        "Ce livre est protégé (DRM). La bibliothèque garde sa fiche, mais ne peut pas l'ouvrir.",
+    'This is the file of another book.': "C'est le fichier d'un autre livre.",
+    'Title': 'Titre',
+    'Where is the file': 'Où est le fichier',
+    'Window too small': 'Fenêtre trop petite',
+    'Year': 'Année',
+    'You have not opened any books yet.': "Vous n'avez encore ouvert aucun livre.",
+    '[missing] ': '[absent] ',
+    'books to add (one book is opened at once) or folders to scan':
+        "livres à ajouter (un seul livre s'ouvre aussitôt) ou dossiers à scanner",
+    'damaged file: %s': 'fichier endommagé : %s',
+    'dorli: a terminal is required\n': 'dorli : un terminal est nécessaire\n',
+    'no book inside the archive': "aucun livre dans l'archive",
+    'no text found': 'aucun texte trouvé',
+    'not a text file': "ce n'est pas un fichier texte",
+    'not an EPUB: no package file': "ce n'est pas un EPUB : fichier de description absent",
+    'protected (DRM)': 'protégé (DRM)',
+    'the file has changed; scan the folder or show where the file is':
+        'le fichier a changé ; scannez le dossier ou indiquez où il est',
+    'the file is too large': 'le fichier est trop grand',
+    'the folder is not available': "le dossier n'est pas accessible",
+    'this format is not supported yet': "ce format n'est pas encore pris en charge",
+}
+
+_TABLES = {"ru": RU, "fr": FR}
