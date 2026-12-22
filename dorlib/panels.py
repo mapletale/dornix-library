@@ -153,6 +153,8 @@ def draw_details(app, x, y, w, h):
                 text += " #" + library.value(rec, "number")
             text = _(label) + ": " + text
             lines += [(text[a:b], "text") for a, b in wrap_ranges(text, w)]
+    if app.row.notes:
+        lines += [("", "text"), (_("Notes: %d") % app.row.notes, "syn_key")]
     files = ["%s" % f.get("type", "").upper() for f in rec["files"]]
     lines.insert(next((i for i, l in enumerate(lines) if not l[0]), 0) + 1, (_("Format") + ": " + ", ".join(files), "text"))
     for text, style in lines[:end - y]:

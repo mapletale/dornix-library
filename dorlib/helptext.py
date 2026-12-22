@@ -1,5 +1,7 @@
 """Help screens in three languages. Lines that start with "## " are headings."""
 
+from .i18n import get_language
+
 HELP_EN = """\
 ## The list of books
 Enter            read the book from the place where you stopped
@@ -38,6 +40,7 @@ Library, Sources of facts   sources on and off, plugins
 ## Adding books
 F2               scan the folders: only new and changed files
 F3               add one book: FB2, EPUB, DOCX, ODT, HTML, MD, TXT, ZIP
+A .dlbook file brings its card and notes along.
 PDF, MOBI, AZW3, RTF, DOC, DJVU, CBZ, CBR and CHM get a card too, and
 Enter opens them in another program.
 Library, Folders which folders are scanned, with or without text files
@@ -62,10 +65,41 @@ Home, End                start and end of the book
 Tab                      contents
 G                        go to a page or a percent (50%)
 /, N                     find, find next
+F                        footnotes and links of the page
+U, Alt+Left              back to the place before a jump
+B                        put or remove a bookmark
+L                        all bookmarks, highlights and comments
 J                        justify the lines
 +, -                     page width
 1, 2, 0                  one page, two pages, automatic
 Esc, Q                   back to the list; the place is remembered
+
+## Highlights and comments in a book
+Enter                    show the cursor; Esc hides it
+arrows, PgUp, PgDn       move it by words, lines and pages
+Shift+arrows, mouse      select the text; or Space, then arrows
+1 2 3 4 5 6              highlight: yellow, green, blue, pink, orange,
+                         purple; the same keys change the color
+H                        highlight with the last color
+C                        comment: on the selected text, on the highlight
+                         or, if there is none, on the paragraph
+Del                      remove the highlight under the cursor
+Enter                    open the footnote, or the menu of all this
+Y, Ctrl+C                copy with the author and title, copy the text
+In the margin: > bookmark, * comment. Click a highlight to see its
+comment at the bottom of the screen.
+
+## Lists of notes
+Ctrl+N                   notes of the selected book
+List, Notes of all the books      the same for the whole library
+Enter                    open the book at this place
+letters, Tab             filter by a word, by kind and color
+F4, F6, Del              edit the comment, the color; delete
+F3                       comment on the whole book
+F2                       save what is listed as Markdown
+notes:any  comment:word  books with notes, with a word in the notes
+Book, Pack with the notes   one .dlbook file: the book, its card and
+                 notes. On another computer add it like any book.
 
 ## Program
 F10, Alt+letter  menu
@@ -111,6 +145,7 @@ Ctrl+D           найти сведения в сети для книги ил�
 ## Добавление книг
 F2               сканировать папки: только новые и изменённые файлы
 F3               добавить: FB2, EPUB, DOCX, ODT, HTML, MD, TXT, ZIP
+Файл .dlbook приносит с собой карточку и заметки.
 У PDF, MOBI, AZW3, RTF, DOC, DJVU, CBZ, CBR и CHM тоже есть карточка,
 а Enter открывает их в другой программе.
 Библиотека, Папки   какие папки сканировать и брать ли текстовые файлы
@@ -135,10 +170,41 @@ Home, End                начало и конец книги
 Tab                      оглавление
 G                        перейти к странице или проценту (50%)
 /, N                     поиск, искать дальше
+F                        сноски и ссылки на странице
+U, Alt+Влево             вернуться туда, откуда был переход
+B                        поставить или убрать закладку
+L                        все закладки, выделения и комментарии
 J                        выравнивание по ширине
 +, -                     ширина страницы
 1, 2, 0                  одна страница, разворот, автоматически
 Esc, Q                   назад к списку; место запоминается
+
+## Выделения и комментарии в книге
+Enter                    показать курсор; Esc убирает его
+стрелки, PgUp, PgDn      двигать по словам, строкам и страницам
+Shift+стрелки, мышь      выделить текст; или пробел, потом стрелки
+1 2 3 4 5 6              цвет: жёлтый, зелёный, голубой, розовый,
+                         оранжевый, фиолетовый; ими же меняют цвет
+H                        выделить последним цветом
+C                        комментарий: к выделенному тексту или,
+                         если ничего не выделено, к абзацу
+Del                      убрать выделение под курсором
+Enter                    открыть сноску или меню со всем этим
+Y, Ctrl+C                копировать с автором и названием, без них
+На полях: > закладка, * комментарий. Щёлкните по выделению, и
+комментарий появится внизу экрана.
+
+## Списки заметок
+Ctrl+N                   заметки выбранной книги
+Список, Заметки всех книг         то же для всей библиотеки
+Enter                    открыть книгу на этом месте
+буквы, Tab               отбор по слову, по виду и цвету
+F4, F6, Del              изменить комментарий, цвет; удалить
+F3                       комментарий ко всей книге
+F2                       сохранить список в Markdown
+notes:any  comment:слово книги с заметками, со словом в заметках
+Книга, Упаковать с заметками   один файл .dlbook: книга, карточка и
+                 заметки. На другом компьютере добавьте его как книгу.
 
 ## Программа
 F10, Alt+буква   меню
@@ -184,6 +250,7 @@ Bibliothèque, Sources   activer, désactiver, extensions
 ## Ajouter des livres
 F2               scanner les dossiers : fichiers nouveaux ou modifiés
 F3               ajouter : FB2, EPUB, DOCX, ODT, HTML, MD, TXT, ZIP
+Un fichier .dlbook apporte sa fiche et ses notes.
 PDF, MOBI, AZW3, RTF, DOC, DJVU, CBZ, CBR et CHM ont aussi une fiche ;
 Entrée les ouvre dans un autre programme.
 Bibliothèque, Dossiers   dossiers à scanner, avec ou sans textes
@@ -208,10 +275,41 @@ Début, Fin               début et fin du livre
 Tab                      sommaire
 G                        aller à une page ou à un pourcentage (50%)
 /, N                     chercher, chercher la suite
+F                        notes et liens de la page
+U, Alt+Gauche            revenir à l'endroit d'avant le saut
+B                        mettre ou enlever un signet
+L                        signets, surlignages et commentaires
 J                        justifier les lignes
 +, -                     largeur de page
 1, 2, 0                  une page, deux pages, automatique
 Échap, Q                 retour à la liste ; la position est retenue
+
+## Surlignages et commentaires dans un livre
+Entrée                   montrer le curseur ; Échap le cache
+flèches, PgPréc, PgSuiv  avancer par mots, lignes et pages
+Maj+flèches, souris      sélectionner ; ou Espace, puis les flèches
+1 2 3 4 5 6              jaune, vert, bleu, rose, orange, violet ;
+                         les mêmes touches changent la couleur
+H                        surligner avec la dernière couleur
+C                        commenter la sélection, le surlignage ou,
+                         à défaut, le paragraphe
+Suppr                    enlever le surlignage sous le curseur
+Entrée                   ouvrir la note, ou le menu de tout cela
+Y, Ctrl+C                copier avec l'auteur et le titre, ou sans
+En marge : > signet, * commentaire. Cliquez sur un surlignage pour
+voir son commentaire en bas de l'écran.
+
+## Listes de notes
+Ctrl+N                   notes du livre choisi
+Liste, Notes de tous les livres   pour toute la bibliothèque
+Entrée                   ouvrir le livre à cet endroit
+lettres, Tab             filtrer par mot, par genre et couleur
+F4, F6, Suppr            modifier le commentaire, la couleur ; effacer
+F3                       commentaire sur tout le livre
+F2                       enregistrer la liste en Markdown
+notes:any  comment:mot   livres avec notes, avec un mot dans les notes
+Livre, Réunir avec les notes   un fichier .dlbook : le livre, sa fiche
+                 et ses notes. Ajoutez-le ailleurs comme un livre.
 
 ## Programme
 F10, Alt+lettre  menu
@@ -224,3 +322,10 @@ _HELP = {"en": HELP_EN, "ru": HELP_RU, "fr": HELP_FR}
 
 def help_text(lang):
     return _HELP.get(lang, HELP_EN).rstrip("\n")
+
+
+def help_part(name):
+    """The sections about reading, for the help inside a book."""
+    parts = help_text(get_language()).split("\n## ")
+    first = 6                       # the position is the same in every language, a test checks it
+    return "## " + "\n## ".join(parts[first:first + 3]) if name == "reading" else ""

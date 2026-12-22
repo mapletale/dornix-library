@@ -16,6 +16,12 @@ Block kinds:
     "gap" one empty line (between stanzas)
     "sep" scene break, drawn as * * *
 
+Links inside the book (footnotes, "see chapter 5") are kept beside the text:
+
+    book.links = {(chapter, block): [(start, end, where)]}
+
+where is (chapter, block, start) of the target, or the address of a site. Block -1 is the title.
+
 The module does not depend on curses and only uses the standard library.
 """
 
@@ -33,7 +39,7 @@ from . import encodings
 BOOK_EXTS = (".fb2", ".fb2.zip", ".epub", ".docx", ".odt")       # always opened for reading
 # Bump when a change here can move paragraphs or characters: places in books are stored
 # together with this number and are looked up by their quote after it changes.
-PARSER_VERSION = 1
+PARSER_VERSION = 2
 TEXT_EXTS = (".txt", ".text", ".md", ".markdown", ".htm", ".html", ".xhtml")
 
 
@@ -56,6 +62,8 @@ class Book:
         self.author = author
         self.chapters = chapters if chapters is not None else []
         self.fmt = fmt
+        self.marks = Marks()    # only while the file is being read
+        self.links = {}
 
     def __repr__(self):
         return "Book(%r, %r, %d chapters)" % (self.title, self.author, len(self.chapters))
@@ -71,6 +79,114 @@ def can_read(path):
     return any(p.endswith(e) for e in BOOK_EXTS + TEXT_EXTS)
 
 
+# ---------------------------------------------------------------- links
+_LINK, _TARGET, _END = 0xF0000, 0x100000, "\U000FFFFD"
+_MARK = re.compile("[\U000F0000-\U0010FFFD]")
+_MAX_MARKS = 0xFFF0
+
+
+class Marks:
+    """Links and their targets while a book is parsed.
+
+    They travel inside the text as characters for private use, so whatever happens to the text
+    on the way, they stay at their words. _finish() takes them out and writes down the places."""
+
+    def __init__(self):
+        self.links = []         # keys the links point at: anything hashable, or a site address
+        self.targets = []       # keys of the places they lead to
+
+    def link(self, key):
+        """The character to put before a link; _END goes after it."""
+        if key is None or len(self.links) >= _MAX_MARKS:
+            return ""
+        self.links.append(key)
+        return chr(_LINK + len(self.links) - 1)
+
+    def target(self, key):
+        if len(self.targets) >= _MAX_MARKS:
+            return ""
+        self.targets.append(key)
+        return chr(_TARGET + len(self.targets) - 1)
+
+    def take_out(self, text):
+        """(clean text, [(start, end, key)] of the links, [(position, key)] of the targets)"""
+        links, targets, out, pos, last = [], [], [], 0, 0
+        for m in _MARK.finditer(text):
+            code = ord(m.group())
+            if code >= _TARGET:
+                known = code - _TARGET < len(self.targets)
+            else:
+                known = m.group() == _END or code - _LINK < len(self.links)
+            if not known or not (self.links or self.targets):
+                continue        # a character of the book itself
+            out.append(text[last:m.start()])
+            pos += m.start() - last
+            last = m.end()
+            if code >= _TARGET:
+                targets.append((pos, self.targets[code - _TARGET]))
+            elif m.group() != _END:
+                links.append([pos, None, self.links[code - _LINK]])
+            elif links and links[-1][1] is None:
+                links[-1][1] = pos
+        out.append(text[last:])
+        text = "".join(out)
+        return text, [(a, len(text) if b is None else b, k) for a, b, k in links], targets
+
+
+def unmark(text):
+    return _MARK.sub("", text)
+
+
+def _bracket(text):
+    """A number of a footnote in brackets, with its marks outside of them."""
+    marks = _MARK.findall(text)
+    return "".join(m for m in marks if m != _END) + "[%s]" % unmark(text).strip().strip("[]{}()*") + \
+        "".join(m for m in marks if m == _END)
+
+
+def _link_places(book):
+    """Take the marks out of the text and fill book.links."""
+    links, targets, marks = [], {}, book.marks
+    if not marks.links:
+        targets = None
+    for ci, ch in enumerate(book.chapters):
+        for bi in range(-1, len(ch.blocks)):
+            kind, text = ("title", ch.title or "") if bi < 0 else ch.blocks[bi]
+            if not _MARK.search(text):
+                continue
+            text, found, here = marks.take_out(text)
+            if bi < 0:
+                ch.title = text
+            else:
+                ch.blocks[bi] = (kind, text)
+            links += [(ci, bi, a, b, key) for a, b, key in found if b > a]
+            if targets is not None:
+                for pos, key in here:
+                    targets.setdefault(key, (ci, bi, pos))
+    for ci, bi, a, b, key in links:
+        where = key if isinstance(key, str) else targets.get(key)
+        if where:
+            book.links.setdefault((ci, bi), []).append((a, b, where))
+
+
+def note_text(book, where):
+    """Paragraphs of the footnote that starts at the given place."""
+    ci, bi, _pos = where
+    ch = book.chapters[ci]
+    if bi < 0:
+        return [ch.title] + [t for _k, t in ch.blocks[:3] if t]
+    starts = {w[1] for places in book.links.values() for _a, _b, w in places
+              if not isinstance(w, str) and w[0] == ci}
+    out = [ch.blocks[bi][1]]
+    for n in range(bi + 1, min(len(ch.blocks), bi + 30)):
+        kind, text = ch.blocks[n]
+        if n in starts or kind == "h":
+            break
+        if text:
+            out.append(text)
+    return out
+
+
 # ---------------------------------------------------------------- text cleanup
 _INVISIBLE = dict.fromkeys(map(ord, "\u00ad\u200b\u200c\u200d\u2060\ufeff"), None)
 _WS = re.compile(r"[ \t\r\n\f\v\u2028\u2029]+")
@@ -83,7 +199,7 @@ def clean(text):
 
 
 def is_separator(text):
-    t = text.strip()
+    t = unmark(text).strip()
     return bool(t) and len(t) <= 40 and bool(_SEP.match(t)) and not t.strip(".")  == ""
 
 
@@ -120,6 +236,7 @@ def _finish(book):
         if ch.blocks or ch.title:
             out.append(ch)
     book.chapters = out
+    _link_places(book)
     book.title = clean(book.title or "")
     book.author = clean(book.author or "")
     return book
@@ -248,6 +365,7 @@ def load_fb2(data):
     except ET.ParseError:
         return _fb2_as_html(text)
     book = Book(fmt="fb2")
+    _fb2_marks(root, book.marks)
     desc = _child(root, "description")
     ti = _child(desc, "title-info") if desc is not None else None
     if ti is not None:
@@ -277,6 +395,47 @@ def load_fb2(data):
             _fb2_section_flat(sec, ch.blocks, note=True)
         book.chapters.append(ch)
     return book
+
+
+def _href(el):
+    return next((v for k, v in el.attrib.items() if k.endswith("href")), "")
+
+
+def _fb2_marks(root, marks):
+    """Put marks into the text of the links and of the places they lead to."""
+    bodies = _children(root, "body")
+    links = [el for body in bodies for el in body.iter() if _local(el.tag) == "a" and _href(el)]
+    wanted = {_href(el)[1:] for el in links}
+
+    def texts(el):
+        """[(element, attribute)]: pieces of visible text inside el, in order."""
+        out = [(el, "text")]
+        for c in el:
+            if _local(c.tag) != "image":
+                out += texts(c)
+            out.append((c, "tail"))
+        return [(e, a) for e, a in out if (getattr(e, a) or "").strip()]
+
+    for body in bodies:
+        for el in body.iter():
+            if el.get("id") in wanted and el.get("id"):
+                found = texts(el)
+                if found:
+                    e, a = found[0]
+                    setattr(e, a, marks.target(("", el.get("id"))) + getattr(e, a).lstrip())
+    for el in links:
+        href = _href(el)
+        key = ("", href[1:]) if href.startswith("#") else href if _URL.match(href) else None
+        found, mark = texts(el), marks.link(key)
+        if found and mark:
+            e, a = found[0]
+            text = getattr(e, a)
+            n = len(text) - len(text.lstrip())
+            setattr(e, a, text[:n] + mark + text[n:])
+            e, a = found[-1]
+            text = getattr(e, a)
+            n = len(text.rstrip())
+            setattr(e, a, text[:n] + _END + text[n:])
 
 
 def _fb2_as_html(text):
@@ -326,7 +485,7 @@ def _plain(el):
         text = "".join(e.itertext()) if note else None
         if note:
             t = clean(text)
-            out.append(("[%s]" % t.strip("[]{}()*")) if t and len(t) <= 6 else text)
+            out.append(_bracket(t) if t and len(unmark(t)) <= 6 else text)
         else:
             if e.text:
                 out.append(e.text)
@@ -467,6 +626,7 @@ _BLOCK_TAGS = {"p", "div", "li", "dd", "dt", "blockquote", "section", "article",
                "h1", "h2", "h3", "h4", "h5", "h6", "pre", "hr", "tbody", "thead", "tfoot"}
 _SKIP_TAGS = {"script", "style", "head", "title", "svg", "math", "object", "video", "audio",
               "iframe", "noscript", "template", "button", "select", "map", "canvas"}
+_URL = re.compile(r"(?:https?|mailto|ftp):", re.I)
 _VOID = {"br", "hr", "img", "image", "meta", "link", "input", "col", "area", "base", "wbr", "source"}
 
 
@@ -474,8 +634,13 @@ class _HTMLBlocks(HTMLParser):
     """HTML -> blocks. Headings are reported with their level so callers can
     split chapters; ids met in the text are kept to match table-of-contents links."""
 
-    def __init__(self):
+    def __init__(self, marks=None, path=""):
         super().__init__(convert_charrefs=True)
+        self.marks = marks or Marks()
+        self.path = path        # of this page in the book: links are relative to it
+        self.link = None        # mark of a link whose text has not started yet
+        self.linked = False
+        self.noteref = False
         self.items = []         # (kind, text, level, ids)
         self.buf = []
         self.skip = 0
@@ -534,6 +699,12 @@ class _HTMLBlocks(HTMLParser):
             self.ids.append(a["id"])
         if a.get("name") and tag == "a":
             self.ids.append(a["name"])
+        if tag == "a" and a.get("href"):
+            self._end_link()
+            self.link = self.marks.link(link_key(a["href"], self.path))
+            if "noteref" in (a.get("epub:type") or "") + (a.get("role") or ""):
+                self.noteref = True
+                self.buf.append("\x00")
         if tag == "br":
             self.buf.append("\n")
             return
@@ -570,7 +741,9 @@ class _HTMLBlocks(HTMLParser):
             if tag in _SKIP_TAGS:
                 self.skip -= 1
             return
-        if tag in _BLOCK_TAGS:
+        if tag == "a":
+            self._end_link()
+        elif tag in _BLOCK_TAGS:
             self._flush()
             if tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
                 self.head = 0
@@ -586,32 +759,71 @@ class _HTMLBlocks(HTMLParser):
 
     def handle_startendtag(self, tag, attrs):
         self.handle_starttag(tag, attrs)
+        if tag.lower() == "a":
+            self._end_link()
+
+    def _end_link(self):
+        if self.linked:
+            i = len(self.buf)
+            while i and not self.buf[i - 1].strip():
+                i -= 1
+            if i:
+                text = self.buf[i - 1].rstrip()
+                self.buf[i - 1:i] = [text, _END, self.buf[i - 1][len(text):]]
+        if self.noteref:
+            self.buf.append("\x01")
+        self.link, self.linked, self.noteref = None, False, False
 
     def handle_data(self, data):
         if self.skip:
             return
         if not self.pre:
             data = data.replace("\n", " ")
+        if self.link and data.strip():
+            n = len(data) - len(data.lstrip())
+            data = data[:n] + self.link + data[n:]
+            self.link, self.linked = None, True
         self.buf.append(data)
 
     def close(self):
         super().close()
         self._flush()
         out = []
+        if self.items:
+            kind, text, level, ids = self.items[0]
+            self.items[0] = (kind, text, level, [""] + ids)     # a link to the page itself
         for kind, text, level, ids in self.items:
             if "\x00" in text or "\x01" in text:
                 # superscripts: footnote numbers become [1], other ones stay as they are
-                text = re.sub(r"\x00\s*([^\x00\x01]{1,6}?)\s*\x01",
-                              lambda m: "[%s]" % m.group(1).strip("[]()")
-                              if re.fullmatch(r"[\[(]?\w{1,4}[\])]?", m.group(1).strip()) else m.group(1),
-                              text)
+                text = _SUP.sub(lambda m: _bracket(m.group(1)) if re.fullmatch(
+                    r"[\[(]?\w{1,4}[\])]?", unmark(m.group(1)).strip()) else m.group(1), text)
                 text = text.replace("\x00", "").replace("\x01", "")
-            out.append((kind, text, level, ids))
+            here = "".join(self.marks.target((self.path, i)) for i in ids)
+            if text.strip():
+                n = len(text) - len(text.lstrip())
+                text = text[:n] + here + text[n:]
+            elif here:
+                out.append(("ids", here, 0, []))
+            out.append((kind, text, level, [i for i in ids if i]))
         return out
 
 
-def html_items(text):
-    p = _HTMLBlocks()
+_SUP = re.compile("\x00([^\x00\x01]*)\x01")
+
+
+def link_key(href, page):
+    """Where a link leads: (file, id) inside the book, the address of a site, or None."""
+    if _URL.match(href):
+        return href
+    path, _h, frag = href.partition("#")
+    if ":" in path:
+        return None
+    path = posixpath.normpath(posixpath.join(posixpath.dirname(page), unquote(path))) if path else page
+    return path, unquote(frag)
+
+
+def html_items(text, marks=None, page=""):
+    p = _HTMLBlocks(marks, page)
     try:
         p.feed(text)
         return p.close()
@@ -623,6 +835,7 @@ def _items_to_chapters(items, split_level, first_title=None, breaks=None):
     """Blocks from HTML -> chapters, starting a new one at headings of split_level or
     higher, or at ids listed in breaks (id -> chapter title)."""
     chapters = [Chapter(first_title)]
+    carry = ""          # marks of an item that is not shown go to the next one
     for kind, text, level, ids in items:
         hit = None
         if breaks:
@@ -634,11 +847,17 @@ def _items_to_chapters(items, split_level, first_title=None, breaks=None):
             chapters.append(Chapter(hit))
         elif hit is not None:
             chapters[-1].title = hit
-        if kind == "ids":
+        if kind in ("ids", "sep", "gap") or not text.strip():
+            carry += "".join(_MARK.findall(text))
+            if kind != "ids":
+                _add(chapters[-1].blocks, kind, "")
             continue
+        text = text[:len(text) - len(text.lstrip())] + carry + text.lstrip()
+        carry = ""
         if kind == "h":
             cur = chapters[-1]
             if not cur.blocks and cur.title and _same(text, cur.title):
+                cur.title = "".join(_MARK.findall(text)) + cur.title
                 continue
             if level and level <= split_level and hit is None and (cur.blocks or not cur.title):
                 if cur.blocks or cur.title:
@@ -656,7 +875,7 @@ def _items_to_chapters(items, split_level, first_title=None, breaks=None):
 
 
 def _same(a, b):
-    k = lambda t: re.sub(r"\W+", "", t.casefold())
+    k = lambda t: re.sub(r"\W+", "", unmark(t).casefold())
     return k(a) == k(b)
 
 
@@ -676,9 +895,9 @@ def _toc_level(items, breaks):
 
 
 def load_html(text):
-    items = html_items(text)
     m = re.search(r"<title[^>]*>(.*?)</title>", text, re.S | re.I)
     book = Book(html.unescape(clean(m.group(1))) if m else "", fmt="html")
+    items = html_items(text, book.marks)
     levels = sorted({lv for k, _t, lv, _i in items if k == "h" and lv})
     split = levels[0] if levels else 1
     if len(levels) > 1 and sum(1 for k, _t, lv, _i in items if k == "h" and lv == split) == 1:
@@ -745,7 +964,7 @@ def load_epub(z):
             raw = z.read(href)
         except KeyError:
             continue
-        items = html_items(_xml_text(raw))
+        items = html_items(_xml_text(raw), book.marks, href)
         entries = by_file.get(href, [])
         first_title = next((t for f, t in entries if not f), None)
         breaks = {f: t for f, t in entries if f} or None
@@ -772,7 +991,7 @@ def _drop_title_page(book):
         return
     ch = book.chapters[0]
     words = set(re.findall(r"\w+", (book.title + " " + book.author).lower()))
-    texts = [t for _k, t in ch.blocks] + ([ch.title] if ch.title else [])
+    texts = [unmark(t) for _k, t in ch.blocks] + ([unmark(ch.title)] if ch.title else [])
     if words and len(ch.blocks) <= 6 and texts and all(
             set(re.findall(r"\w+", t.lower())) <= words | {"by", "the", "a", "of"} for t in texts if t):
         book.chapters.pop(0)
@@ -851,16 +1070,16 @@ def load_docx(z):
     except (KeyError, ET.ParseError):
         pass
     body = doc.find(_W + "body")
-    items = []
+    items, notes = [], Notes(book.marks)
     for el in body if body is not None else []:
         t = _local(el.tag)
         if t == "p":
-            items.extend(_docx_para(el, styles))
+            items.extend(_docx_para(el, styles, notes))
         elif t == "tbl":
             for tr in el.iter(_W + "tr"):
                 cells = []
                 for tc in tr.iter(_W + "tc"):
-                    cells.append(" ".join(clean(_docx_text(p)) for p in tc.iter(_W + "p")).strip())
+                    cells.append(" ".join(clean(_docx_text(p, notes)) for p in tc.iter(_W + "p")).strip())
                 line = " | ".join(c for c in cells if c)
                 if line:
                     items.append(("p", line, 0, []))
@@ -869,10 +1088,42 @@ def load_docx(z):
     if levels and len(levels) > 1 and sum(1 for k, _t, lv, _i in items if k == "h" and lv == split) == 1:
         split = levels[1]
     book.chapters = _items_to_chapters(items, split)
+    for part in ("footnote", "endnote"):
+        try:
+            root = _parse_xml(z.read("word/%ss.xml" % part))
+        except (KeyError, ET.ParseError):
+            continue
+        for el in root.iter(_W + part):
+            notes.text[part, el.get(_W + "id")] = [_docx_text(p) for p in el.iter(_W + "p")]
+    notes.add_chapter(book)
     return book
 
 
-def _docx_text(p):
+class Notes:
+    """Footnotes kept apart from the text: numbered as they are met, listed in the last chapter."""
+
+    def __init__(self, marks):
+        self.marks = marks
+        self.order = []         # keys in the order of the text
+        self.text = {}          # key -> paragraphs
+
+    def ref(self, key, label=None):
+        if key not in self.order:
+            self.order.append(key)
+        return self.marks.link(("note", key)) + "[%s]" % (label or self.order.index(key) + 1) + _END
+
+    def add_chapter(self, book, labels=None):
+        ch = Chapter("Notes")
+        for n, key in enumerate(self.order):
+            paras = [p for p in self.text.get(key, []) if p.strip()] or [""]
+            for i, p in enumerate(paras):
+                lead = "" if i else "%s%s. " % (self.marks.target(("note", key)), (labels or {}).get(key, n + 1))
+                _add(ch.blocks, "p", lead + p)
+        if ch.blocks:
+            book.chapters.append(ch)
+
+
+def _docx_text(p, notes=None):
     out = []
     for el in p.iter():
         t = _local(el.tag)
@@ -885,10 +1136,12 @@ def _docx_text(p):
                 out.append("\n")
         elif t == "noBreakHyphen":
             out.append("-")
+        elif t in ("footnoteReference", "endnoteReference") and notes:
+            out.append(notes.ref((t[:-9], el.get(_W + "id"))))
     return "".join(out)
 
 
-def _docx_para(p, styles):
+def _docx_para(p, styles, notes):
     ppr = p.find(_W + "pPr")
     level = 0
     if ppr is not None:
@@ -907,7 +1160,7 @@ def _docx_para(p, styles):
                 level = int(ol.get(_W + "val")) + 1
             except (TypeError, ValueError):
                 pass
-    text = _docx_text(p)
+    text = _docx_text(p, notes)
     if not text.strip():
         return []
     if level:
@@ -942,16 +1195,18 @@ def load_odt(z):
             break
     if office_text is None:
         raise BookError("no text in the document")
-    _odt_walk(office_text, items)
+    notes = Notes(book.marks)
+    _odt_walk(office_text, items, notes)
     levels = sorted({lv for k, _t, lv, _i in items if k == "h"})
     split = levels[0] if levels else 1
     if levels and len(levels) > 1 and sum(1 for k, _t, lv, _i in items if k == "h" and lv == split) == 1:
         split = levels[1]
     book.chapters = _items_to_chapters(items, split)
+    notes.add_chapter(book)
     return book
 
 
-def _odt_text(el):
+def _odt_text(el, notes=None):
     out = []
 
     def walk(e, top=False):
@@ -970,8 +1225,11 @@ def _odt_text(el):
                 out.append(" ")
             elif t == "line-break":
                 out.append("\n")
-            elif t == "note-citation":
-                out.append("[%s]" % "".join(e.itertext()).strip())
+            elif t == "note" and notes:
+                key = len(notes.order)
+                body = _child(e, "note-body")
+                notes.text[key] = [_odt_text(p) for p in body.iter("{%s}p" % _TEXT_NS)] if body is not None else []
+                out.append(notes.ref(key))
                 if e.tail:
                     out.append(e.tail)
                 return
@@ -986,7 +1244,7 @@ def _odt_text(el):
     return "".join(out)
 
 
-def _odt_walk(el, items, quote=False):
+def _odt_walk(el, items, notes, quote=False):
     for c in el:
         t = _local(c.tag)
         if t == "h":
@@ -994,11 +1252,11 @@ def _odt_walk(el, items, quote=False):
                 lv = int(c.get("{%s}outline-level" % _TEXT_NS, "1"))
             except ValueError:
                 lv = 1
-            text = _odt_text(c).replace("\n", " ")
+            text = _odt_text(c, notes).replace("\n", " ")
             if text.strip():
                 items.append(("h", text, lv, []))
         elif t == "p":
-            text = _odt_text(c)
+            text = _odt_text(c, notes)
             lines = [l for l in text.split("\n") if l.strip()]
             if len(lines) > 1:
                 items.extend(("v", "  " + clean(l), 0, []) for l in lines)
@@ -1008,12 +1266,12 @@ def _odt_walk(el, items, quote=False):
         elif t in ("list", "list-item", "section", "table", "table-row", "table-cell",
                    "table-header-rows", "table-rows", "list-header"):
             if t == "table-row":
-                cells = [clean(_odt_text(cell)) for cell in c if _local(cell.tag) == "table-cell"]
+                cells = [clean(_odt_text(cell, notes)) for cell in c if _local(cell.tag) == "table-cell"]
                 line = " | ".join(x for x in cells if x)
                 if line:
                     items.append(("p", line, 0, []))
             else:
-                _odt_walk(c, items, quote)
+                _odt_walk(c, items, notes, quote)
 
 
 # ---------------------------------------------------------------- plain text
@@ -1154,6 +1412,9 @@ _MD_EMPH = [(re.compile(r"\*\*(.+?)\*\*"), r"\1"), (re.compile(r"__(.+?)__"), r"
             (re.compile(r"~~(.+?)~~"), r"\1"), (re.compile(r"`([^`]+)`"), r"\1")]
 
 
+_MD_NOTE = re.compile(r"^\[\^([^\]\s]+)\]:\s*(.*)$")
+
+
 def _md_inline(s):
     s = _MD_IMG.sub("", s)
     s = _MD_LINK.sub(lambda m: m.group(1) or m.group(2), s)
@@ -1163,8 +1424,33 @@ def _md_inline(s):
     return html.unescape(s)
 
 
+def _md_notes(lines, notes):
+    """Take the footnotes ("[^1]: text") out of the lines and mark the references to them."""
+    out, cur, fence, blank = [], None, False, True
+    for l in lines:
+        if l.lstrip()[:3] in ("```", "~~~"):
+            fence, cur = not fence, None
+        m = None if fence else _MD_NOTE.match(l)
+        if m:
+            cur = notes.text.setdefault(m.group(1), [])
+            cur.append(m.group(2))
+        elif cur is not None and l.strip() and (l[:1] in " \t" or not blank):
+            if blank:
+                cur.append(l.strip())
+            else:
+                cur[-1] += " " + l.strip()
+        elif l.strip() or cur is None:
+            cur = None
+            out.append(l)
+        blank = not l.strip()
+    return [re.sub(r"\[\^([^\]\s]+)\]", lambda m: notes.ref(m.group(1), m.group(1)) if m.group(1) in notes.text
+                   else m.group(0), l) for l in out]
+
+
 def load_markdown(text):
-    lines = text.split("\n")
+    book = Book(fmt="md")
+    notes = Notes(book.marks)
+    lines = _md_notes(text.split("\n"), notes)
     items = []
     para = []
     quote = []
@@ -1243,7 +1529,6 @@ def load_markdown(text):
         para.append(l)
         i += 1
     flush()
-    book = Book(fmt="md")
     levels = sorted({lv for k, _t, lv, _i in items if k == "h"})
     split = levels[0] if levels else 1
     if len(levels) > 1 and sum(1 for k, _t, lv, _i in items if k == "h" and lv == split) == 1:
@@ -1251,4 +1536,7 @@ def load_markdown(text):
         items = [it for it in items if not (it[0] == "h" and it[2] == split)]
         split = levels[1]
     book.chapters = _items_to_chapters(items, split)
+    for key, paras in notes.text.items():
+        notes.text[key] = [_md_inline(p) for p in paras]
+    notes.add_chapter(book, {k: k for k in notes.order})
     return book

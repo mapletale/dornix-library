@@ -86,6 +86,12 @@ class Term:
                 answered = self.pump(0.05)
         return self
 
+    def click(self, *events):
+        """Mouse events come one by one: a press alone draws nothing."""
+        for e in events:
+            os.write(self.fd, e.encode("utf-8"))
+            self.pump(0.2)
+
     def text(self):
         return "\n".join(line.rstrip() for line in self.screen.display)
 
@@ -452,5 +458,189 @@ def test_book_that_cannot_be_read_here(term, tmp_path):
     t.keys(ENTER)
     # macOS always has a program for it; the tests have no desktop on Linux
     t.wait_for("PDF is opened in another program" if sys.platform == "darwin" else "cannot be read here yet")
+    t.keys(ESC)
+    t.quit()
+
+
+S_RIGHT, S_DOWN, S_END = "\x1b[1;2C", "\x1b[1;2B", "\x1b[1;2F"
+NOTE_BOOK = """# One
+
+The quick brown fox[^1] jumps over the lazy dog.
+
+Another paragraph, which says nothing.
+
+# Two
+
+%s
+
+[^1]: A small animal.
+""" % "\n\n".join("Paragraph %d of the second chapter." % i for i in range(1, 60))
+
+
+def colors_of(t, word):
+    """Backgrounds under a word on the screen."""
+    for y, line in enumerate(t.screen.display):
+        x = line.find(word)
+        if x >= 0:
+            return {t.screen.buffer[y][x + i].bg for i in range(len(word))}
+    raise AssertionError("%r not on screen:\n%s" % (word, t.text()))
+
+
+def one_record(tmp_path):
+    return next(iter(records(tmp_path).values()))
+
+
+def mouse(button, x, y, up=False):
+    """What the terminal sends for a mouse event, in the form its terminfo entry promises."""
+    import curses
+    curses.setupterm("xterm-256color")
+    if curses.tigetstr("kmous") == b"\x1b[<":
+        return "\x1b[<%d;%d;%d%s" % (button, x + 1, y + 1, "m" if up else "M")
+    return "\x1b[M%c%c%c" % (32 + (3 if up else button), 33 + x, 33 + y)
+
+
+def test_highlights_and_comments(term, tmp_path):
+    f = tmp_path / "a.md"
+    f.write_text(NOTE_BOOK)
+    before = f.read_bytes()
+    t = term(f)
+    t.wait_for("Page 1 of")
+    t.keys(RIGHT, ENTER)
+    t.wait_for("Shift+arrows select")
+    t.keys(RIGHT, S_RIGHT, S_RIGHT)                     # quick brown fox
+    t.wait_for("Words selected: 3")
+    t.keys("2")
+    t.wait_for("Highlighted: green")
+    t.keys(ESC)
+    plain = colors_of(t, "jumps")
+    assert colors_of(t, "quick brown fox") != plain and len(colors_of(t, "quick brown fox")) == 1
+    note = one_record(tmp_path)["highlights"][0]
+    assert note["color"] == "green" and note["parts"][0]["exact"] == "quick brown fox"
+    t.keys(ENTER, RIGHT, "c")                             # the cursor is on the highlight: its comment
+    t.wait_for("F2 - save")
+    t.keys("A pangram", F2)
+    t.wait_for("* A pangram")
+    t.keys("4")
+    t.wait_for("Highlighted: pink")
+    t.keys(DOWN, "c", "On the paragraph", F2)
+    t.wait_for("* in the margin")
+    t.keys(ESC, "b", "my place", ENTER)
+    t.wait_for("The bookmark is saved")
+    rec = one_record(tmp_path)
+    assert [(n["color"], n["comment"]) for n in rec["highlights"]] == [
+        ("pink", "A pangram"), ("", "On the paragraph")] and rec["bookmarks"][0]["name"] == "my place"
+    # the list of notes, from the book and from the library
+    t.keys("l")
+    t.wait_for("Notes: One")
+    for text in ("A pangram", "On the paragraph", "my place", "3 / 3"):
+        t.wait_for(text)
+    t.keys("\t", "\t")
+    t.wait_for("2 / 3")
+    t.keys("\x1b[Z", "\x1b[Z", F3, "A fine book", F2)
+    t.wait_for("On the whole book: A fine book")
+    t.keys(ESC, RIGHT, RIGHT, ESC)
+    t.wait_for("1 of 1")
+    place = one_record(tmp_path)["position"]
+    t.keys("notes:3 comment:pangram", "\x0e")
+    t.wait_for("Notes: One")
+    t.keys("pang", ENTER)
+    t.wait_for("* A pangram")
+    t.keys(ESC, ESC, ESC)                                  # looking at a note does not move the reading place
+    t.wait_for("1 of 1")
+    assert one_record(tmp_path)["position"] == place
+    # Markdown
+    t.keys("\x0e", F2)
+    t.wait_for("Save to the file")
+    t.keys(str(tmp_path / "notes.md"), ENTER)
+    t.keys(ESC, ESC, ESC)
+    t.quit()
+    assert f.read_bytes() == before
+    md = (tmp_path / "notes.md").read_text(encoding="utf-8")
+    assert "A fine book" in md and "> quick brown fox" in md and "A pangram" in md and "**Bookmark**: my place" in md
+
+
+def test_footnote_window_back_and_delete(term, tmp_path):
+    f = tmp_path / "a.md"
+    f.write_text(NOTE_BOOK)
+    t = term(f)
+    t.keys(RIGHT, "f")
+    t.wait_for("Footnote [1]")
+    t.wait_for("A small animal.")
+    t.keys("g")
+    t.wait_for("Notes")
+    assert "quick brown" not in t.text()
+    t.keys("u")
+    t.wait_for("quick brown")
+    t.keys("\t", "notes", ENTER, "u")                       # the contents remember the place too
+    t.wait_for("quick brown")
+    t.keys("/", "paragraph 40 ", ENTER)
+    t.wait_for("Paragraph 40 of")
+    t.keys("u")
+    t.wait_for("quick brown")
+    t.keys(ENTER, "h", "\x1b[3~")
+    t.wait_for("The note is deleted")
+    assert one_record(tmp_path)["highlights"] == []
+    t.keys(ENTER)
+    t.wait_for("Highlight: yellow")
+    t.keys(ESC, " ", DOWN, DOWN, DOWN)
+    t.wait_for("Words selected")
+    t.keys("1", ESC, ESC)
+    t.wait_for("1 of 1")
+    assert len(one_record(tmp_path)["highlights"][0]["parts"]) > 1
+    t.quit()
+
+
+def test_mouse_selects_and_opens(term, tmp_path):
+    f = tmp_path / "a.md"
+    f.write_text(NOTE_BOOK)
+    t = term(f)
+    t.keys(RIGHT)
+    t.wait_for("quick brown")
+    y, line = next((i, l) for i, l in enumerate(t.screen.display) if "quick brown" in l)
+    a, b = line.index("quick"), line.index("lazy")
+    t.click(mouse(0, a + 1, y), mouse(32, b, y), mouse(0, b, y, up=True))
+    t.wait_for("Words selected: 7")
+    t.keys("5", ESC)
+    assert one_record(tmp_path)["highlights"][0]["parts"][0]["exact"].endswith("the lazy")
+    x = line.index("[1]") + 1
+    t.click(mouse(0, x, y), mouse(0, x, y, up=True))
+    t.wait_for("A small animal.")
+    t.keys(ESC)
+    t.click(mouse(0, 70, y), mouse(0, 70, y, up=True))      # a click aside turns the page
+    t.wait_for("Page 3 of")
+    t.keys(ESC)
+    t.quit()
+
+
+@pytest.mark.parametrize("termname", ["xterm", "vt100", "xterm-256color"])
+def test_few_colors_have_signs_in_the_margin(term, tmp_path, termname):
+    f = tmp_path / "a.md"
+    f.write_text(NOTE_BOOK)
+    t = term(f, term=termname)
+    t.keys(RIGHT, ENTER, "3", "c", "Why", F2, ESC)
+    line = next(l for l in t.text().split("\n") if "quick brown" in l)
+    assert "*" in line and ("3" in line) == (termname != "xterm-256color")
+    t.keys(ESC)
+    t.quit()
+
+
+def test_pack_with_notes(term, tmp_path):
+    f = tmp_path / "a.md"
+    f.write_text(NOTE_BOOK)
+    t = term(f)
+    t.keys(RIGHT, ENTER, "1", ESC, ESC)
+    t.wait_for("1 of 1")
+    t.keys("\x1bb", "p")
+    t.wait_for("Add your place in the book")
+    t.keys("y")
+    t.wait_for("Save to the file")
+    t.keys(str(tmp_path / "b.dlbook"), ENTER)
+    t.wait_for("Saved:")
+    t.quit()
+    (tmp_path / "data").rename(tmp_path / "old")            # another computer
+    t = term(tmp_path / "b.dlbook")
+    t.wait_for("Page 2 of")
+    rec = one_record(tmp_path)
+    assert len(rec["highlights"]) == 1 and rec["files"][0]["locations"][0]["member"] == "book/a.md"
     t.keys(ESC)
     t.quit()

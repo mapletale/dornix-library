@@ -57,11 +57,23 @@ on Windows.
   survive every scan. Mark several books to edit them at once.
 - **Reading:** contents, search, go to page or percent, justified lines, page width. The place is
   remembered as a position in the text, so it survives any window size.
+- **Highlights** in six colors and **comments** on the selected text, on a paragraph or on the whole book; bookmarks
+  with names. Enter shows the cursor, Shift+arrows or the mouse select. The notes stay at the same words whatever the
+  window size is, and find their words again in a new version of the book.
+- **The list of notes** of a book (Ctrl+N, or L while reading) and of the whole library, with a filter by word, kind
+  and color; saved as Markdown with F2. Searching for books by notes: `notes:any`, `comment:word`.
+- **Footnotes** open in a window (F), and U returns to the place before any jump.
+- **A book with its notes in one file:** Book, Pack with the notes makes a `.dlbook`. Added to a library on another
+  computer, it brings the card, the notes and the comments along; notes that are already there are kept.
 - **Files that move:** a book is recognized by the SHA-256 of its contents. Moved and renamed files
   keep their cards; identical files are shown once; a missing file is marked, and its card stays.
 - **Languages:** English, Russian and French (View, Language).
 
 ![Reading](docs/reader.png)
+
+![Highlights and comments](docs/notes.png)
+
+![The list of notes](docs/noteslist.png)
 
 ![The card](docs/card.png)
 
@@ -85,7 +97,12 @@ on Windows.
 | Ctrl+L | virtual libraries | | |
 | Ctrl+D | find facts online | | |
 | Tab | to the left panel and back | | |
+| Ctrl+N | notes of the book | | |
 | F10, Alt+X | menu, exit | | |
+
+In a book: Enter - the cursor; then Shift+arrows - select, 1-6 - highlight in a color, C - comment, Del - remove,
+Y - copy with the author and title, Enter - open the footnote or a menu. Without the cursor: B - bookmark, L - all
+notes, F - footnotes of the page, U - back.
 
 F1 shows the full list.
 
@@ -97,11 +114,14 @@ F1 shows the full list.
 | Settings | `~/.config/dorlib` | `%APPDATA%\dorlib` |
 
 Set `DORLIB_DATA` to keep the library in another folder. Each book has one JSON file in `books/`:
-that is all you need to copy or synchronize. `index.sqlite` is only a fast index of these files; it
+that is all you need to copy or synchronize; highlights, comments and bookmarks are in it too. `index.sqlite` is only a fast index of these files; it
 can be deleted at any time and is built again. Virtual libraries are in `library.json`.
 
 "Remove from the library" keeps the file on the disk, and the card can be returned from
 Library, Removed books. Only Book, Delete the file from disk deletes a file, after a question.
+
+A `.dlbook` file is an ordinary ZIP: the untouched file of the book in `book/`, `card.json` with the card and the
+notes, the cover, and `dlbook.json` with the version of the format. It does not hold the paths of your files.
 
 ## Development
 

@@ -1,5 +1,6 @@
 """Checks in a real Windows console (ConPTY via pywinpty). Skipped on other systems."""
 
+import json
 import os
 import sys
 import threading
@@ -108,6 +109,13 @@ def test_windows_scan_read_restart(wterm, tmp_path):
     t.keys("\x1b[C", "\x1b[C")
     t.wait_for("Page 5-6")                         # slow machines draw the second turn later
     print("=== Windows: page\n" + t.text())
+    t.keys("\r", "\x1b[1;2C", "1")                 # the cursor, Shift+Right, yellow
+    t.wait_for("Highlighted: yellow")
+    t.keys("c", "Заметка", "\x1bOQ")               # F2 saves the comment
+    t.wait_for("* Заметка")
+    print("=== Windows: highlight\n" + t.text())
+    t.keys("\x1b")
+    t.wait_for("Page 5-6")
     page = next(l for l in t.text().split("\n") if "Page" in l).split("%")[0].strip()
     t.keys("\x1b")
     t.wait_for("Reading")
@@ -124,6 +132,8 @@ def test_windows_scan_read_restart(wterm, tmp_path):
     quit_and_wait(t)
     cards = list((tmp_path / "appdata" / "dorlib" / "library" / "books").glob("*.json"))
     assert len(cards) == 2
+    notes = [n for c in cards for n in json.loads(c.read_text(encoding="utf-8"))["highlights"]]
+    assert [(n["color"], n["comment"]) for n in notes] == [("yellow", "Заметка")]
 
 
 def test_windows_russian_ui(wterm, tmp_path):

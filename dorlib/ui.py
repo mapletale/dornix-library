@@ -585,12 +585,13 @@ class UI:
                 continue
             box.handle(k, h - 4)
 
-    def view_text(self, title, text):
+    def view_text(self, title, text, keys=(), hint=""):
+        """Show a long text. Return the key that closed the window; keys: more keys that close it."""
         lines = text.split("\n")
         top = 0
         while True:
             H, W = self.size()
-            w = min(max(display_width(l) for l in lines) + 6, W - 4)
+            w = min(max([display_width(l) for l in lines] + [display_width(hint)]) + 6, W - 4)
             h = min(len(lines) + 2, H - 2)
             self.background()
             y, x, h, w = self.centered_box(h, w)
@@ -606,10 +607,12 @@ class UI:
                         a = self.pal["dialog_title"]
                     self.put(y + 1 + i, x + 2, l, a, w - 4)
             self._scrollbar(y + 1, x + w - 1, rows, top, len(lines))
+            if hint:
+                self.put(y + h - 1, x + 2, " " + hint + " ", self.pal["dialog_hot"], w - 4)
             self.refresh()
             k = self.read_key()
-            if k in ("Esc", "Enter", "F1", "F10", "q"):
-                return
+            if k in ("Esc", "Enter", "F1", "F10", "q") or isinstance(k, str) and to_latin(k) in keys:
+                return to_latin(k)
             if k == "Up":
                 top -= 1
             elif k == "Down":

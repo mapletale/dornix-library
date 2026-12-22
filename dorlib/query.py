@@ -6,6 +6,7 @@
     tag:"=War prose"            exactly this tag
     rating:>=4  year:1860..1870 numbers
     tag:none  series:any        the field is empty, is filled
+    notes:any  comment:word     books with bookmarks, highlights, comments; a word in them
     -status:finished            everything except
     tag:sf OR tag:fantasy       either; capital letters, "or" is an ordinary word
     (tag:sf OR tag:fantasy) author:lem
@@ -21,9 +22,9 @@ FIELDS = {
     "tags": "tags", "genre": "genres", "lang": "lang", "language": "lang", "publisher": "publisher",
     "isbn": "isbn", "format": "format", "status": "status", "rating": "rating", "year": "year",
     "read": "percent", "number": "number", "note": "note", "file": "files", "added": "added",
-    "opened": "opened", "missing": "missing", "drm": "drm",
+    "opened": "opened", "notes": "notes", "comment": "comments", "missing": "missing", "drm": "drm",
 }
-NUMBERS = ("rating", "year", "percent", "number")
+NUMBERS = ("rating", "year", "percent", "number", "notes")
 MANY = ("tags", "genres", "authors")            # several values, one per line
 _TOKEN = re.compile(r'\s*(?:([()])|(-)?(?:(\w+):)?(?:"([^"]*)"?|([^\s()"]+|(?<=:)(?=[\s()]|$))))')
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
