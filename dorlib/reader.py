@@ -4,18 +4,22 @@ layout() and paginate() do not depend on curses and are tested on their own.
 Every line knows which characters of the source paragraph it shows (Entry.start, Entry.end)
 and every word on the screen has its position in the source text (Entry.words()), whatever
 the page width and the justification are.
-The Reader class is the screen: it shows pages, turns them, and offers
-the table of contents, search and "go to page". It never changes the file.
+The Reader class is the screen: it shows pages, turns them, and offers the table of contents, search
+and "go to page". The cursor, the selection and the notes are in cursor.py. The book file is never changed.
 """
 
 import bisect
 import re
 import time
 
-from . import anchors
+from . import anchors, notes as notes_
+from .cursor import CursorMode
+from .helptext import help_part
 from .i18n import _
 from .library import fold_same_length
-from .textutil import display_width, char_width, _simple
+from .noteslist import NotesList
+from .textutil import display_width, char_width, to_latin, _simple
+from .ui import clip
 
 INDENT = 2              # first line of a paragraph
 QUOTE = 4               # indent of quotes and epigraphs
@@ -231,12 +235,13 @@ def paginate(entries, height):
 
 
 # ---------------------------------------------------------------- the screen
-class Reader:
+class Reader(CursorMode):
     """run() shows the book; place() describes where the reader is, for the card."""
 
     SAVE_EVERY = 15         # seconds between calls of on_place while pages are turned
 
-    def __init__(self, ui, book, place=None, cfg=None, on_place=None):
+    def __init__(self, ui, book, place=None, cfg=None, on_place=None, notes=None, note=None):
+        """notes: BookNotes, or None if the book is not in the library; note: the one to open the book at."""
         self.ui = ui
         self.book = book
         self.cfg = cfg if cfg is not None else {}
@@ -244,7 +249,8 @@ class Reader:
         self.justify = bool(self.cfg.get("reader_justify", False))
         self.pagew = int(self.cfg.get("reader_width", MAX_PAGE) or MAX_PAGE)
         self.mode = self.cfg.get("reader_pages", "auto")      # auto, 1, 2
-        found = anchors.resolve(book, place) if place else None
+        found = anchors.resolve(book, place) or (anchors.resolve_range(book, place) or ())[:3] if place else None
+        found = found or None
         self.lost = bool(place) and found is None
         self.pos = found or (TITLE_PAGE, 0, 0)
         self.page = 0
@@ -255,6 +261,11 @@ class Reader:
         self.pages = [(0, 0)]
         self.two = False
         self._saved = time.monotonic()
+        self.notes = notes
+        self.trail = []         # places left by a jump, for "back"
+        self._lines = []        # what is on the screen: [(row, left column of the page, Entry)]
+        self._note = note
+        self._peek = None       # the reading place, while only a note was looked at
 
     # ---------------------------------------------------------- geometry
     def _geometry(self, H, W):
@@ -281,7 +292,7 @@ class Reader:
             self._keys = [(e.ci, e.bi, e.start) for e in self.entries]
             self._key = key
             # self.pos is kept as it is, so changing the window back returns to the same page
-            self.page = self.page_for(self.pos)
+            self.page = self.page_for(self.cur[:3] if self.cur else self.pos)
         self.two = two
         self.pw, self.ph = pw, ph
         self._align()
@@ -312,6 +323,8 @@ class Reader:
         return 100.0 if shown >= n else self.page * 100.0 / (n - 1)
 
     def place(self):
+        if self._peek:
+            return self._peek
         a = anchors.make(self.book, *self.pos)
         a["percent"] = round(self.percent(), 1)
         return a
@@ -324,13 +337,38 @@ class Reader:
         if self.page == old:
             return
         self.pos = self._first_visible()
+        self._peek = None
         if self.on_place and time.monotonic() - self._saved > self.SAVE_EVERY:
             self._saved = time.monotonic()
             self.on_place(self.place())
 
-    def _jump(self, pos):
+    def _jump(self, pos, remember=True):
         """Go to the page with an exact place."""
+        old, was = self.page, self.pos
         self._turn(self.page_for(pos))
+        if remember and self.page != old:
+            self.trail = self.trail[-99:] + [was]
+        if self.cur:
+            self.cur, self.sel = self._word_at(tuple(pos)) or self.cur, None
+            self._follow_page()
+
+    def back(self):
+        """Return to the place that was left by a link, the contents, a search or a note."""
+        if not self.trail:
+            self.ui.app.message(_("There is nowhere to go back to"))
+            return
+        self.leave_cursor()
+        self._jump(self.trail.pop(), remember=False)
+
+    def go_to_note(self, note):
+        found = self.notes.places(note)
+        if not found:
+            self.ui.message(_("Notes"), _("The place of this note was not found in the text. "
+                                          "The note itself is kept."))
+            return
+        self._jump(found[0][:3])
+        if "place" not in note:
+            self.cur, self.sel = self._word_at(found[0][:3]), None
 
     # ---------------------------------------------------------- loop
     def run(self):
@@ -338,6 +376,11 @@ class Reader:
         old = getattr(ui, "overlay", None)
         ui.overlay = self.draw
         try:
+            if self._note:
+                self._relayout(*ui.size())
+                peek = self.place()
+                self.go_to_note(self._note)
+                self._peek = peek
             while True:
                 self.draw()
                 ui.refresh()
@@ -346,22 +389,45 @@ class Reader:
                 self._relayout(H, W)
                 step = 2 if self.two else 1
                 last = len(self.pages) - 1
+                app = ui.app
+                if getattr(app, "msg", None) and time.monotonic() - app.msg_time > 0.3:
+                    app.msg = None
+                if isinstance(k, tuple):
+                    continue
+                if len(k) == 1:
+                    k = to_latin(k)         # the letters work in the Russian layout too
+                if self.cur and self.cursor_key(k):
+                    continue
                 if k in ("Esc", "q", "Q", "F10", "F3", "C-q", "M-x"):
                     return self.place()
-                if k in ("Right", "PgDn", " ", "Enter", "n", "C-Right", "Down"):
+                if k in ("Right", "PgDn", " ", "n", "C-Right", "Down"):
                     if self.page + step <= last:
                         self._turn(self.page + step)
-                elif k in ("Left", "PgUp", "Backspace", "p", "b", "C-Left", "Up"):
+                elif k in ("Left", "PgUp", "Backspace", "p", "C-Left", "Up"):
                     self._turn(self.page - step)
                 elif k in ("Home", "C-Home"):
                     self._turn(0)
                 elif k in ("End", "C-End"):
                     self._turn(last)
+                elif k in ("Enter", "v", "V"):
+                    self.start_cursor()
+                elif k[:2] == "S-" and k[2:] in ("Left", "Right", "Up", "Down", "Home", "End"):
+                    self.start_cursor()
+                    if self.cur:
+                        self.cursor_key(k)
+                elif k in ("b", "B", "m", "M"):
+                    self.bookmark()
+                elif k in ("l", "L", "F4"):
+                    self.list_notes()
+                elif k in ("f", "F"):
+                    self.footnotes()
+                elif k in ("u", "U", "M-Left"):
+                    self.back()
                 elif k in ("Tab", "c", "C", "t", "F9"):
                     self.contents()
                 elif k in ("g", "G", "C-g", "F5"):
                     self.goto()
-                elif k in ("/", "F7", "C-f", "f"):
+                elif k in ("/", "F7", "C-f"):
                     self.find(ask=True)
                 elif k in ("S-F7", "N", "C-l") and self.needle:
                     self.find(ask=False)
@@ -378,26 +444,12 @@ class Reader:
                     self.mode = {"1": "1", "2": "2", "0": "auto"}[k]
                     self.cfg["reader_pages"] = self.mode
                 elif k in ("F1", "h", "H", "?"):
-                    self.help()
+                    self.ui.view_text(_("Reading mode"), help_part("reading"))
                 elif k == "Mouse":
                     self._mouse()
+                self._follow_page()
         finally:
             ui.overlay = old
-
-    def _mouse(self):
-        import curses
-        try:
-            _id, mx, _my, _z, bs = curses.getmouse()
-        except curses.error:
-            return
-        step = 2 if self.two else 1
-        _H, W = self.ui.size()
-        click = bs & (curses.BUTTON1_CLICKED | curses.BUTTON1_PRESSED)
-        if bs & curses.BUTTON4_PRESSED or click and mx < W // 3:
-            self._turn(self.page - step)
-        elif bs & getattr(curses, "BUTTON5_PRESSED", 0x200000) or click and mx > W * 2 // 3:
-            if self.page + step < len(self.pages):
-                self._turn(self.page + step)
 
     # ---------------------------------------------------------- commands
     def contents(self):
@@ -438,7 +490,8 @@ class Reader:
                 p = int(v) - 1
         except (ValueError, OverflowError):
             return
-        self._turn(max(0, min(n - 1, p)))
+        p = max(0, min(n - 1, p))
+        self._jump(self._keys[self.pages[p][0]])
 
     def _hits(self):
         """All places of the search text, in the order of the book."""
@@ -467,23 +520,22 @@ class Reader:
                 first = h
             if h > start or (not visible and h == start):
                 self.hit = h
-                self._jump(h)
+                self._jump(h, ask)
                 return
         if first is None:
             self.ui.message(_("Find"), _("Not found: %s") % self.needle)
             return
         self.hit = first
-        self._jump(first)
+        self._jump(first, ask)
         self.ui.app.message(_("Search wrapped to the start of the book"))
 
-    def help(self):
-        self.ui.message(_("Reading mode"), _(
-            "Right, PgDn, Space - next page\n"
-            "Left, PgUp, Backspace - previous page\n"
-            "Home / End - start / end of the book\n"
-            "Tab - contents, G - go to page, / - find, N - find next\n"
-            "J - justify lines, + / - page width, 1 / 2 / 0 - one page, two pages, auto\n"
-            "Esc or Q - close the book (the place is remembered)"))
+    def list_notes(self):
+        if not self._can_note():
+            return
+        note = NotesList(self.ui.app, self.notes.book_id, self.notes).run()
+        self.notes.load()
+        if note:
+            self.go_to_note(note)
 
     # ---------------------------------------------------------- drawing
     def draw(self):
@@ -492,6 +544,7 @@ class Reader:
         H, W = ui.size()
         self._relayout(H, W)
         base = p["text"]
+        self._lines = []
         for y in range(H):
             ui.fill(y, 0, W, base)
         # header: book and chapter
@@ -527,13 +580,23 @@ class Reader:
         shown = "%d-%d" % (self.page + 1, min(n, self.page + 2)) if self.two and self.page + 1 < n \
             else "%d" % (self.page + 1)
         left = _(" Page %s of %d  %d%% ") % (shown, n, int(self.percent()))
+        hint = _("<- -> turn  Enter select  Tab contents  L notes  / find  F1 keys ")
+        if self.cur:
+            note = self._here()
+            if self.sel:
+                left = _(" Words selected: %d ") % len(notes_.WORD.findall(self.selected_text()))
+            elif note and note["comment"]:
+                left = " * " + clip(" ".join(note["comment"].split()), max(10, W // 2))[0] + " "
+            hint = _("Shift+arrows select  1-6 color  C comment  Enter menu ")
         ui.fill(H - 1, 0, W, p["status"])
         ui.put(H - 1, 0, left, p["status_hi"], W)
-        hint = _("<- -> turn  Tab contents  / find  G page  J justify  Esc close ")
         hx = display_width(left) + 2
         if W - hx > 10:
+            while display_width(hint) > W - hx and "  " in hint:       # what is less useful goes first
+                hint = hint.rpartition("  ")[0] + " " if self.cur else hint.partition("  ")[2]
             ui.put(H - 1, max(hx, W - display_width(hint)), hint, p["status"], W - hx)
         if getattr(ui.app, "msg", None) and time.monotonic() - getattr(ui.app, "msg_time", 0) < 3:
+            ui.fill(H - 1, 0, W, p["status"])
             ui.put(H - 1, 0, " " + ui.app.msg[0] + " ", p["status_acc"], W)
 
     def _draw_page(self, pi, x0):
@@ -553,8 +616,45 @@ class Reader:
             y = y0 + i
             words = e.words()
             ui.put(y, x0 + e.x, e.text, styles[e.style], self.pw - e.x)
+            self._lines.append((y, x0, e))
+            if e.style == "sep":
+                continue
+            where = (e.ci, e.bi)
+            self._mark(y, x0, words, [(a, b) for a, b, _w in self.book.links.get(where, [])], p["syn_key"])
+            if self.notes:
+                self._draw_notes(y, x0, e, words)
             if self.needle and e.style != "sep" and e.ci != TITLE_PAGE:
                 self._mark(y, x0, words, self._found(e), p["match"])
+            if self.cur:
+                self._draw_cursor(y, x0, e, words)
+
+    def _draw_notes(self, y, x0, e, words):
+        """Highlights, and signs in the margin: > bookmark, * comment, the number of the color
+        if the terminal has few colors."""
+        ui, p, where = self.ui, self.ui.pal, (e.ci, e.bi)
+        signs = ""
+        if any(e.start <= pos < e.end or pos == e.start for pos, _n in self.notes.marks.get(where, [])):
+            signs = ">"
+        for a, b, note in self.notes.at.get(where, []):
+            if note["color"]:
+                self._mark(y, x0, words, [(a, b)], p["hl_" + note["color"]])
+            if e.start <= a < e.end or y == 2 and a <= e.start < b:
+                if note["color"] and p.few and not signs:
+                    signs = str(notes_.COLORS.index(note["color"]) + 1)
+                if note["comment"] and "*" not in signs:
+                    signs += "*"
+        if signs:
+            ui.put(y, x0 - 2, signs[:2], p["syn_num"])
+
+    def _draw_cursor(self, y, x0, e, words):
+        if self.sel:
+            start, end = self.selection()
+            here = (e.ci, e.bi)
+            if start[:2] <= here <= end[:2]:
+                self._mark(y, x0, words, [(start[2] if here == start[:2] else 0,
+                                           end[2] if here == end[:2] else len(e.src))], self.ui.pal["sel"])
+        if self.cur[:2] == (e.ci, e.bi):
+            self._mark(y, x0, words, [notes_.core(e.src, *self.cur[2:])], self.ui.pal["draw_cursor"])
 
     def _found(self, e):
         """Search results that touch the line, also those that began on the line above."""

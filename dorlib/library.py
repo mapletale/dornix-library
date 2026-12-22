@@ -19,11 +19,11 @@ import sqlite3
 import time
 from collections import namedtuple
 
-from . import bookinfo, config
+from . import bookinfo, config, notes as notes_
 from .query import compile_query, fold, quote
 
 FORMAT = 1                  # version of the JSON files
-INDEX = 2                   # version of the SQLite tables
+INDEX = 3                   # version of the SQLite tables
 # version -> function(record) that turns a record of that version into the next one
 MIGRATIONS = {}
 
@@ -32,13 +32,13 @@ EDITABLE = bookinfo.FIELDS
 PERSONAL = ("tags", "rating", "status", "note")
 
 Row = namedtuple("Row", "id title authors sort series number year format percent status rating "
-                        "added opened missing drm search tags genres lang publisher isbn note files")
+                        "added opened missing drm search tags genres lang publisher isbn note files notes comments")
 
 _SCHEMA = """
 CREATE TABLE books(id TEXT PRIMARY KEY, title TEXT, authors TEXT, sort TEXT, series TEXT,
   number TEXT, year TEXT, format TEXT, percent REAL, status TEXT, rating INTEGER, added TEXT,
   opened TEXT, missing INTEGER, drm INTEGER, search TEXT, tags TEXT, genres TEXT, lang TEXT, publisher TEXT,
-  isbn TEXT, note TEXT, files TEXT, json_mtime INTEGER, json_size INTEGER);
+  isbn TEXT, note TEXT, files TEXT, notes INTEGER, comments TEXT, json_mtime INTEGER, json_size INTEGER);
 CREATE TABLE files(sha TEXT PRIMARY KEY, book TEXT);
 CREATE TABLE locations(path TEXT, member TEXT, size INTEGER, mtime INTEGER, sha TEXT, book TEXT);
 CREATE INDEX loc_path ON locations(path);
@@ -324,13 +324,16 @@ class Library:
         tags, genres = rec.get("tags") or [], value(rec, "genres")
         names = "\n".join(os.path.basename(loc["member"] or loc["path"]) for _f, loc in locs)
         search = "\n".join([title, authors, series, " ".join(tags), " ".join(genres), names])
-        self.db.execute("INSERT INTO books VALUES (%s)" % ",".join("?" * 25), (
+        found = notes_.of_record(rec)
+        comments = "\n".join(notes_.caption(n) + "\n" + notes_.quote(n) for n in found)
+        self.db.execute("INSERT INTO books VALUES (%s)" % ",".join("?" * 27), (
             book_id, _text(title), _text(authors), _text(sort_name(rec)), _text(series),
             _text(value(rec, "number")), _text(value(rec, "year")), rec["files"][0].get("type", ""),
             percent(rec), rec.get("status", "new"), rec.get("rating") or 0, rec.get("added", ""),
             rec.get("opened") or "", int(missing), int(any(f.get("drm") for f in rec["files"])),
             _text(fold(search)), _text("\n".join(tags)), _text("\n".join(genres)), _text(value(rec, "lang")),
-            _text(value(rec, "publisher")), _text(value(rec, "isbn")), _text(rec.get("note") or ""), _text(names), st.st_mtime_ns, st.st_size))
+            _text(value(rec, "publisher")), _text(value(rec, "isbn")), _text(rec.get("note") or ""), _text(names),
+            len(found), _text(comments), st.st_mtime_ns, st.st_size))
         self.db.executemany("INSERT OR REPLACE INTO files VALUES (?, ?)",
                             [(f["sha256"], book_id) for f in rec["files"]])
         self.db.executemany("INSERT INTO locations VALUES (?, ?, ?, ?, ?, ?)", [
@@ -418,6 +421,27 @@ class Library:
             rec["meta"] = {k: info[k] for k in bookinfo.FIELDS + ("sort",)}
             rec["tags"] = rec["tags"] + [t for t in info["tags"] if t not in rec["tags"]]
             rec["rating"] = rec["rating"] or info["rating"]
+        return self.update(book_id, change)
+
+    # ---------------------------------------------------------- notes
+    def save_note(self, book_id, note):
+        """Add a bookmark or a highlight, or replace the one with the same id."""
+        kind = "bookmarks" if "place" in note else "highlights"
+        note = {k: v for k, v in note.items() if k != "book"}
+
+        def change(rec):
+            found = rec.setdefault(kind, [])
+            for i, old in enumerate(found):
+                if old["id"] == note["id"]:
+                    found[i] = note
+                    return
+            found.append(note)
+        return self.update(book_id, change)
+
+    def drop_note(self, book_id, note_id):
+        def change(rec):
+            for kind in ("bookmarks", "highlights"):
+                rec[kind] = [n for n in rec.get(kind) or [] if n["id"] != note_id]
         return self.update(book_id, change)
 
     # ---------------------------------------------------------- tags

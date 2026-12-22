@@ -109,6 +109,12 @@ THEMES = {
         },
     },
 }
+# highlighted text: dark letters on a light color that is seen in every theme.
+# The second pair is for terminals with 8 colors, where a number in the margin tells them apart too.
+HIGHLIGHTS = {
+    "yellow": (16, 222, 0, 3), "green": (16, 151, 0, 2), "blue": (16, 117, 7, 4),
+    "pink": (16, 218, 7, 5), "orange": (16, 215, 7, 1), "purple": (16, 183, 0, 6),
+}
 THEME_ORDER = ["modern", "lexicon", "light", "terminal"]
 
 BORDERS = {
@@ -182,6 +188,7 @@ class Palette:
         self.attrs = {}
         self.border = BORDERS["round"]
         self.name = None
+        self.few = True
 
     def apply(self, name, bold=False):
         """Bold is off by default: many terminals draw it as a wider or smeared font
@@ -193,12 +200,28 @@ class Palette:
         self.border = BORDERS[theme["border"]]
         has_color = curses.has_colors()
         ncolors = curses.COLORS if has_color else 0
-        pair = 1
+        pair, made = 1, {}
+
+        def color_pair(f, b):
+            """A pair of colors; the same two colors take one of the few numbers only once."""
+            nonlocal pair
+            if (f, b) not in made:
+                if pair >= curses.COLOR_PAIRS:
+                    return 0
+                try:
+                    curses.init_pair(pair, f, b)
+                except curses.error:
+                    return 0
+                made[f, b] = pair
+                pair += 1
+            return curses.color_pair(made[f, b])
+
+        self.few = ncolors < 256        # highlights need more than a color to be told apart
         for role, (fg, bg, flags) in theme["colors"].items():
             attr = 0
             if "b" in flags and bold:
                 attr |= curses.A_BOLD
-            if has_color and pair < curses.COLOR_PAIRS:
+            if has_color:
                 if ncolors < 256:
                     fg, fb = to8(fg, False)
                     bg, _ = to8(bg, True)
@@ -206,12 +229,7 @@ class Palette:
                         attr |= curses.A_BOLD
                     if fg == bg and fg >= 0:
                         fg = 7 if bg == 0 else 0
-                try:
-                    curses.init_pair(pair, fg, bg)
-                    attr |= curses.color_pair(pair)
-                except curses.error:
-                    pass
-                pair += 1
+                attr |= color_pair(fg, bg)
             else:
                 attr = MONO.get(role, 0)
             self.attrs[role] = attr
@@ -224,7 +242,7 @@ class Palette:
                 if "u" in flags:
                     attr |= curses.A_UNDERLINE
                 bfg, bbg, _f = theme["colors"][base]
-                if has_color and pair < curses.COLOR_PAIRS:
+                if has_color:
                     f, b = fg, bbg
                     if ncolors < 256:
                         f, fb = to8(f, False)
@@ -233,15 +251,20 @@ class Palette:
                             attr |= curses.A_BOLD
                         if f == b and f >= 0:
                             f = 7 if b == 0 else 0
-                    try:
-                        curses.init_pair(pair, f, b)
-                        attr |= curses.color_pair(pair)
-                    except curses.error:
-                        pass
-                    pair += 1
+                    attr |= color_pair(f, b)
                 else:
                     attr |= self.attrs.get(base, 0)
                 self.attrs["syn_" + role + suffix] = attr
+
+        for color, (fg, bg, fg8, bg8) in HIGHLIGHTS.items():
+            if not has_color:
+                attr = _U
+            elif self.few:
+                own = to8(theme["colors"]["text"][1], True)[0]
+                attr = color_pair(bg8, 7) if bg8 == own else color_pair(fg8, bg8)
+            else:
+                attr = color_pair(fg, bg)
+            self.attrs["hl_" + color] = attr
 
     def __getitem__(self, role):
         return self.attrs.get(role, 0)

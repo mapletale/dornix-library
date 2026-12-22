@@ -9,12 +9,14 @@ import sqlite3
 import sys
 import time
 
-from . import __version__, bookinfo, books, config, library, online, scan
+from . import __version__, bookinfo, books, config, dlbook, library, notes, online, scan
 from .card import Card, STATUS_NAMES, stars
+from .cursor import BookNotes, COLOR_NAMES
 from .external import open_with_system
 from .helptext import help_text
 from .i18n import _, N_, LANGUAGES, set_language, get_language
 from .keys import KeyReader
+from .noteslist import NotesList
 from .panels import Browser, draw_details
 from .reader import Reader
 from .textutil import display_width
@@ -539,12 +541,14 @@ class App:
             (_("&Book"), [
                 (_("&Read"), "read"), (_("&Card..."), "card"), (_("Show co&ver"), "cover"), None,
                 (_("&Status..."), "status"), (_("Ra&ting..."), "rating"), (_("Ta&gs..."), "tags"), None,
+                (_("&Notes and highlights..."), "notes"), (_("Comment on the &book..."), "about_book"),
+                (_("E&xport the notes..."), "export"), (_("&Pack with the notes (.dlbook)..."), "pack"), None,
                 (_("Find facts &online..."), "online"), (_("Facts &from the file again"), "reread"), None,
                 (_("&Where is the file..."), "locate"),
                 (_("Re&move from the library"), "remove"), (_("&Delete the file from disk..."), "delete_file"),
             ]),
             (_("L&ist"), [
-                (_("&Continue reading..."), "recent"), None,
+                (_("&Continue reading..."), "recent"), (_("&Notes of all the books..."), "all_notes"), None,
                 (_("&Sort..."), "sort"), (_("&Reverse the order"), "reverse"), None,
                 (_("&Mark"), "mark"), (_("Mark &all on the list"), "mark_all"), (_("&Unmark all"), "unmark_all"),
             ]),
@@ -698,7 +702,12 @@ class App:
     def _open_outside(self, rec, f, loc):
         """PDF and other books that cannot be read here yet."""
         fmt = f["type"].upper()
-        if not open_with_system(loc["path"]):
+        path = loc["path"]
+        if loc["member"]:               # a copy of the book out of the archive
+            path = os.path.join(config.cache_dir(), "books", "%s.%s" % (f["sha256"], f["type"]))
+            if not os.path.exists(path):
+                config.write_atomic(path, scan.read_member(loc["path"], loc["member"])[1], durable=False)
+        if not open_with_system(path):
             self.ui.message(fmt, _("Books of this type cannot be read here yet, and no other program was "
                                    "found to open them. The file:\n%s") % loc["path"])
             return
@@ -711,7 +720,8 @@ class App:
         self.reload(rec["id"])
         self.message(_("%s is opened in another program") % fmt)
 
-    def read(self, book_id):
+    def read(self, book_id, note=None):
+        """Open a book where the reading stopped, or at one of its notes."""
         rec = self.lib.get(book_id)
         if rec is None:
             self.ui.message(_("Book card"), _("The card cannot be read."), error=True)
@@ -731,7 +741,7 @@ class App:
         keys = ("reader_justify", "reader_width", "reader_pages")
         before = [self.cfg[k] for k in keys]
         rec = self.lib.update(book_id, opened)
-        reader = Reader(self.ui, book, rec["position"], self.cfg, moved)
+        reader = Reader(self.ui, book, rec["position"], self.cfg, moved, BookNotes(self.lib, book_id, book), note)
         if reader.lost:
             self.message(_("The old place was not found in the text; starting from the beginning"))
         try:
@@ -742,7 +752,7 @@ class App:
             config.save_config(self.cfg)
         self.scr.clear()
         self.reload(book_id)
-        if reader.percent() == 100 and rec["status"] != "finished" and \
+        if not note and reader.percent() == 100 and rec["status"] != "finished" and \
                 self.ui.confirm(book.title, _("The last page. Mark the book as finished?")):
             self._set(["status"], "finished", [book_id])
 
@@ -1051,6 +1061,112 @@ class App:
         self.reload()
         self.message(_("Read again: %d of %d") % (done, len(ids)), error=done < len(ids))
 
+    # ================================================================ notes
+    def cmd_notes(self):
+        if self.row:
+            self._notes(self.row.id)
+
+    def cmd_all_notes(self):
+        self._notes(None)
+
+    def _notes(self, book_id):
+        note = NotesList(self, book_id).run()
+        self.reload()
+        if note:
+            self.read(note["book"], note)
+
+    def cmd_about_book(self):
+        rec = self.row and self.lib.get(self.row.id)
+        if rec:
+            text = self.ui.edit_text(_("Comment on the whole book"), rec.get("note") or "")
+            if text is not None:
+                self._set(["note"], text.strip(), [rec["id"]])
+
+    def _ask_path(self, title, name):
+        """Where to save a file: (path) or None. An existing file is replaced only after a question."""
+        folder = getattr(self, "save_dir", None) or os.path.expanduser("~")
+        name = "".join("_" if c in '\\/:*?"<>|' or c < " " else c for c in name).strip(" .")[:120]
+        path = os.path.join(folder, name)
+        while True:
+            path = self.ui.prompt(title, _("Save to the file:"), path, width=76)
+            if not path or not path.strip():
+                return None
+            path = os.path.abspath(os.path.expanduser(path.strip()))
+            if os.path.isdir(path):
+                path = os.path.join(path, name)
+            if not os.path.isdir(os.path.dirname(path)):
+                self.ui.message(title, _("Not found: %s") % os.path.dirname(path), error=True)
+            elif not os.path.exists(path) or self.ui.confirm(title, _("The file already exists. Replace it?\n%s") % path,
+                                                             default=1, cancel=False):
+                self.save_dir = os.path.dirname(path)
+                return path
+
+    def cmd_export(self):
+        self.export_notes(self.targets())
+
+    def export_notes(self, ids, chosen=None):
+        """Save notes as Markdown. chosen: [(book id, note)] in this order; otherwise all of the books."""
+        labels = {c: _(n) for c, n in COLOR_NAMES.items() if c}
+        labels.update(note=_("Comment on the whole book"), bookmark=_("Bookmark"), comment=_("comment"))
+        out, name = [], ""
+        for book_id in ids:
+            rec = self.lib.get(book_id)
+            if rec is None:
+                continue
+            found = [n for i, n in chosen if i == book_id] if chosen is not None else sorted(
+                notes.of_record(rec), key=notes.order)
+            if not found and not rec.get("note"):
+                continue
+            title = library.value(rec, "title")
+            about = ", ".join(x for x in (library.value(rec, "publisher"), library.value(rec, "year")) if x)
+            out.append(notes.markdown(title, library.authors_text(rec), about, rec.get("note") or "", found, labels))
+            name = title
+        if not out:
+            self.ui.message(_("Export the notes"), _("There are no notes yet."))
+            return
+        path = self._ask_path(_("Export the notes"), (name if len(out) == 1 else _("Notes")) + ".md")
+        if path:
+            if any(loc["path"] == path for i in ids for _f, loc in library.locations(self.lib.get(i))):
+                self.ui.message(_("Export the notes"), _("This is the file of the book itself."), error=True)
+                return
+            config.write_atomic(path, "\n".join(out).encode("utf-8", "replace"))
+            self.message(_("Saved: %s") % path)
+
+    def cmd_pack(self):
+        """One file with the book, its card and notes, for another computer or another person."""
+        rec = self.row and self.lib.get(self.row.id)
+        if not rec:
+            return
+        title = _("Pack with the notes")
+        for f, loc in library.locations(rec):
+            try:
+                name, data = scan.read_member(loc["path"], loc["member"])
+            except (OSError, KeyError):
+                continue
+            if library.sha256(data) == f["sha256"]:
+                break
+        else:
+            self.ui.message(title, _("The file of this book is missing or has changed."), error=True)
+            return
+        personal = self.ui.confirm(title, _(
+            "The file will hold the book, the card, the tags and all your notes and comments. "
+            "Add your place in the book, the status and the rating too?"), cancel=None)
+        if personal is None:
+            return
+        author = library.sort_name(rec)
+        path = self._ask_path(title, (author + " - " if author else "") + library.value(rec, "title") + dlbook.EXT)
+        if not path:
+            return
+        if any(x["path"] == path for _f, x in library.locations(rec)) and not loc["member"]:
+            self.ui.message(title, _("This is the file of the book itself."), error=True)
+            return
+        try:
+            cover = bookinfo.cover(name, data)
+        except Exception:                   # a damaged picture is not a reason to stop
+            cover = None
+        dlbook.write(path, rec, name, data, cover, personal)
+        self.message(_("Saved: %s") % path)
+
     # ================================================================ virtual libraries
     def open_virtual(self, name):
         self.cfg["virtual"] = name
@@ -1305,7 +1421,7 @@ BIND = {
     "F1": "help", "F2": "scan", "F3": "add", "F4": "card", "F5": "sort", "S-F5": "reverse",
     "F6": "status", "F7": "rating", "F8": "remove", "F9": "recent", "F10": "menu",
     "Enter": "read", "M-x": "quit", "C-q": "quit", "S-F10": "quit", "C-a": "mark_all",
-    "C-t": "tags", "C-d": "online", "C-l": "virtual", "C-b": "toggle_browser", "C-e": "toggle_details",
+    "C-t": "tags", "C-n": "notes", "C-d": "online", "C-l": "virtual", "C-b": "toggle_browser", "C-e": "toggle_details",
 }
 
 _KEY_NAMES = {"C-": "Ctrl+", "M-": "Alt+", "S-": "Shift+"}

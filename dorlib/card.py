@@ -15,7 +15,7 @@ FIELDS = [
     ("number", N_("No. in series")), ("year", N_("Year")), ("lang", N_("Language")),
     ("publisher", N_("Publisher")), ("isbn", N_("ISBN")), ("genres", N_("Genres")),
     ("status", N_("Status")), ("rating", N_("Rating")), ("tags", N_("Tags")),
-    ("note", N_("Personal note")), ("annotation", N_("Annotation")),
+    ("note", N_("Comment on the book")), ("annotation", N_("Annotation")),
 ]
 LISTS = ("authors", "genres", "tags")
 LONG = ("note", "annotation")

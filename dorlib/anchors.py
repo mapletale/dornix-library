@@ -7,9 +7,15 @@ of the file or of the parser), the place is found again by the quote.
 Paragraph (block) -1 is the title of the chapter; chapter -1 is the title page.
 """
 
+import re
+from difflib import SequenceMatcher
+
 from .books import PARSER_VERSION
 
 QUOTE = 60          # characters of the quote kept for a reading place
+ENDS = 16           # characters at each end of a changed quote, or beside it, that must still be the same
+CANDIDATES = 50     # places nearest to the old one that are compared with a changed quote
+ALIKE = 0.75        # how much of a changed quote must still be the same, 0..1
 CONTEXT = 32        # characters kept before and after the quote
 
 
@@ -58,8 +64,12 @@ def resolve(book, a):
     if text is not None and 0 <= start <= len(text) and text.startswith(quote, start) and (
             quote or a.get("parser") == PARSER_VERSION):
         return ci, bi, start
-    if not quote:
-        return None
+    return _search(book, a, quote) if quote else None
+
+
+def _search(book, a, quote):
+    """The place of the quote that is most like the old one: by the text around it, then by the distance."""
+    ci, bi, start = int(a["chapter"]), int(a["block"]), int(a["start"])
     prefix, suffix = a.get("prefix") or "", a.get("suffix") or ""
     best, best_rank = None, None
     for c, b, t in blocks(book):
@@ -72,6 +82,48 @@ def resolve(book, a):
                 best, best_rank = (c, b, i), rank
             i = t.find(quote, i + 1)
     return best
+
+
+def resolve_range(book, a):
+    """(chapter, block, start, end) of a stored piece of text, or None.
+
+    If the quote itself was corrected in a new version of the book, it is found by its two ends."""
+    quote = a.get("exact") or ""
+    pos = resolve(book, a)
+    if pos:
+        return pos + (pos[2] + len(quote),)
+    if len(quote) < ENDS:
+        return None
+    prefix, suffix = (a.get("prefix") or "")[-ENDS:], (a.get("suffix") or "")[:ENDS]
+    found, size, old = [], len(quote), (int(a["chapter"]), int(a["block"]))
+    for ci, bi, text in blocks(book):
+        # it began with these letters, or right after those; the same with the end
+        starts = _all(text, quote[:ENDS])
+        if len(prefix) == ENDS:
+            starts += [i + ENDS for i in _all(text, prefix)]
+        elif text.startswith(prefix):       # the first words of a paragraph
+            starts.append(len(prefix))
+        if not starts:
+            continue
+        ends = [i + ENDS for i in _all(text, quote[-ENDS:])]
+        if len(suffix) == ENDS:
+            ends += _all(text, suffix)
+        elif text.endswith(suffix):
+            ends.append(len(text) - len(suffix))
+        for start in starts if ends else ():
+            end = min(ends, key=lambda e: abs(e - start - size))
+            if abs(end - start - size) <= size // 4 and end > start:
+                found.append((abs(ci - old[0]), abs(bi - old[1]), (ci, bi, start, end), text[start:end]))
+    best, rank = None, ALIKE
+    for _c, _b, place, text in sorted(found)[:CANDIDATES]:
+        alike = SequenceMatcher(None, quote[:1000], text[:1000], autojunk=False)
+        if alike.quick_ratio() > rank and alike.ratio() > rank:
+            best, rank = place, alike.ratio()
+    return best
+
+
+def _all(text, what):
+    return [m.start() for m in re.finditer(re.escape(what), text)]
 
 
 def _common(a, b):

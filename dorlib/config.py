@@ -14,6 +14,7 @@ DEFAULTS = {
     "reader_justify": False,
     "reader_width": 66,
     "reader_pages": "auto",
+    "highlight": "yellow",      # the last used color
     "sort": "author",
     "sort_reverse": False,
     "browser": True,            # the panel with tags, on the left of a wide screen

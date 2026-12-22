@@ -8,7 +8,7 @@ import os
 import zipfile
 from collections import namedtuple
 
-from . import bookinfo
+from . import bookinfo, dlbook
 from .books import BOOK_EXTS, TEXT_EXTS, BookError, _bytes_io
 from .i18n import N_
 from .library import dec, enc, location, locations, sha256
@@ -21,7 +21,7 @@ Changed = namedtuple("Changed", "book title sha info new_sha size loc")
 
 def wanted(name, texts=True):
     low = name.lower()
-    return low.endswith(SINGLE + bookinfo.EXTERNAL_BOOKS + (".zip",)) or (
+    return low.endswith(SINGLE + bookinfo.EXTERNAL_BOOKS + (".zip", dlbook.EXT)) or (
         texts and low.endswith(TEXT_EXTS + bookinfo.EXTERNAL_TEXTS))
 
 
@@ -70,7 +70,8 @@ def open_file(path, texts=True):
         yield "", os.path.basename(path), N_("the file is too large")
         return
     name, data = read_member(path, "")
-    if not name.lower().endswith(".zip"):
+    single = dlbook.is_dlbook(name)
+    if not single and not name.lower().endswith(".zip"):
         yield "", name, data
         return
     try:
@@ -79,7 +80,12 @@ def open_file(path, texts=True):
         yield "", name, "damaged file: %s" % e
         return
     with z:
-        for info in _members(z, texts):
+        try:
+            found = [z.getinfo(dlbook.member(z))] if single else _members(z, texts)
+        except BookError as e:
+            yield "", name, str(e)
+            return
+        for info in found:
             shown = member_name(info)
             try:
                 if info.file_size > MAX_SIZE:
@@ -194,6 +200,7 @@ class Scanner:
         loc = location(path, member, *stamp)
         old_sha, old_book = self.where.get((enc(path), enc(member)), (None, None))
         owner = self.lib.find_sha(sha)
+        card = dlbook.card(path) if dlbook.is_dlbook(path) else None
         if sha in self.removed_shas and not owner:
             return False                    # the user took this book out of the library
         info = None
@@ -210,6 +217,10 @@ class Scanner:
                     return True
                 self._forget(rec, old_sha, path, member)
         self.last_id, how = self.lib.add(info, sha, len(data), loc, durable=False, commit=False)
+        if card:                            # the card and the notes come with the book
+            rec = self.lib.get(self.last_id)
+            dlbook.join(rec, card, how == "new")
+            self.lib.save(rec, durable=False, commit=False)
         self._count(how)
         return False
 
