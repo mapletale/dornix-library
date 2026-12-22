@@ -7,9 +7,11 @@ import time
 from . import config, dictionaries, net, notes
 from .dictionaries import DictError, language_name
 from .i18n import _, get_language
+from .plugins import explain
 from .registry import registry
 from .ui import _human, _wrap, clip
 
+PATIENCE = 3                # seconds to wait for the plugins when the own dictionaries have the word
 PHRASE = 8                  # words of a selection that are looked up one by one if there is no such phrase
 
 
@@ -50,11 +52,33 @@ class Translator:
                     out += [(d.name, head, text) for head, text in d.look_up(word, lang)]
                 except DictError as e:
                     out.append((d.name, word, str(e)))
-        for d in others:
-            def ask(_task, d=d):
-                return [(d.name, head, text) for word in words for head, text in _tidy(d.look_up(word, lang))]
-            found, _error = self.app.plugins.call(d, self.ui.wait, _("Translation"), _("Asking: %s") % d.name, ask)
-            out += found or []
+        return out + self._ask_plugins(others, words, lang, PATIENCE if out else 60) if others else out
+
+    def _ask_plugins(self, others, words, lang, patience):
+        """Ask the plugins at the same time. A slow or a broken one does not hide what the others have found."""
+        def ask(d):
+            return [(d.name, head, text) for word in words for head, text in _tidy(d.look_up(word, lang))]
+        asked = [(d, net.Task(lambda _t, d=d: ask(d))) for d in others]
+
+        def wait(_task):
+            end = time.monotonic() + patience
+            for _d, t in asked:
+                t.wait(max(0, end - time.monotonic()))
+        try:
+            self.ui.wait(_("Translation"), _("Asking: %s") % ", ".join(d.name for d in others), wait)
+        except net.Cancelled:
+            pass                            # what has already come is shown
+        out, problems = [], []
+        for d, t in asked:
+            if not t.done():
+                problems.append("%s: %s" % (d.name, _("no answer")))
+            elif t.error:
+                why = d.owner.failed(t.error, d.name) if d.owner else explain(t.error)
+                problems.append("%s: %s" % (d.name, _(why)))
+            else:
+                out += t.result
+        if problems:
+            self.app.message("; ".join(problems), error=True)
         return out
 
     # ---------------------------------------------------------- the window

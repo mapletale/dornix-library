@@ -118,7 +118,8 @@ at the same time, each in a thread of its own, so a slow one does not hold up th
 `api.add_dictionary(look_up, name=None)`
 
 `look_up(word, lang)` returns `[(headword, text), ...]`, or an empty list. `lang` is the language of the book (`"en"`) or
-an empty string. It is called in the background and may be slow; Esc cancels it.
+an empty string. It is called in the background and may be slow. All the dictionaries are asked at the same time;
+when those on the disk have the word, the plugins get three seconds.
 
 ### A book format
 

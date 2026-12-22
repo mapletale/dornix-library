@@ -719,6 +719,7 @@ def setup(api):
     api.add_command("Tag them", tag)
     api.add_command("About the word", about, key="x", where="book")
     api.add_dictionary(lambda word, lang: [(word, "from the plugin")], "Echo")
+    api.add_dictionary(lambda word, lang: 1 / 0, "Faulty")
     api.add_export("Lines", ".lines", lambda books: "\\n".join(n["text"] for b in books for n in b["notes"]))
     api.on("note", note)
 '''
