@@ -33,7 +33,8 @@ ALT_X = "\x1bx"
 
 
 class Term:
-    def __init__(self, tmp_path, args, rows=24, cols=80, lang="en", term="xterm-256color", cfg=None):
+    def __init__(self, tmp_path, args, rows=24, cols=80, lang="en", term="xterm-256color", cfg=None,
+                 script=None, debug="1"):
         self.rows, self.cols = rows, cols
         cfgdir = tmp_path / "cfg" / "dorlib"
         cfgdir.mkdir(parents=True, exist_ok=True)
@@ -42,14 +43,14 @@ class Term:
         (cfgdir / "config.json").write_text(json.dumps(conf), encoding="utf-8")
         env = dict(os.environ, TERM=term, LANG="C.UTF-8", LC_ALL="C.UTF-8",
                    XDG_CONFIG_HOME=str(tmp_path / "cfg"), XDG_STATE_HOME=str(tmp_path / "state"),
-                   XDG_DATA_HOME=str(tmp_path / "data"), XDG_CACHE_HOME=str(tmp_path / "cache"), PYTHONPATH=ROOT, DORLIB_DEBUG="1",
+                   XDG_DATA_HOME=str(tmp_path / "data"), XDG_CACHE_HOME=str(tmp_path / "cache"), PYTHONPATH=ROOT, DORLIB_DEBUG=debug,
                    ESCDELAY="25", COLUMNS="80", LINES="24")      # wrong on purpose
         env.pop("WAYLAND_DISPLAY", None)
         env.pop("DISPLAY", None)
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             os.chdir(str(tmp_path))
-            os.execve(sys.executable, [sys.executable, "-m", "dorlib"] + [str(a) for a in args], env)
+            os.execve(sys.executable, [sys.executable] + ([str(script)] if script else ["-m", "dorlib"]) + [str(a) for a in args], env)
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
         self.screen = Screen(cols, rows)
         self.stream = ByteStream(self.screen)
@@ -391,9 +392,12 @@ def test_find_facts_online(term, tmp_path, books_dir):
     plugins = tmp_path / "cfg" / "dorlib" / "plugins"
     plugins.mkdir(parents=True)
     (plugins / "test.py").write_text(PLUGIN)
+    hang = tmp_path / "hang"
+    (plugins / "slow.py").write_text("import os, time\ndef search(query, fetch):\n"
+                                     "    if os.path.exists(%r): time.sleep(60)\n" % str(hang))
     t = term(books_dir, cfg={"sources_off": ["Open Library", "FantLab"]})
     t.keys(ENTER, ESC, '"the tale', "\x04")
-    t.wait_for("to: Test source.")
+    t.wait_for("to: slow, Test source.")
     t.keys(ENTER)
     t.wait_for("(1999, Other House, Test source)")
     t.keys(ENTER)
@@ -405,11 +409,11 @@ def test_find_facts_online(term, tmp_path, books_dir):
     assert rec["tags"] == ["Magic", "Dragons"]
     assert "publisher" not in rec["edits"]          # what was filled in is not replaced without asking
     # a site that hangs does not hold up the others
-    (plugins / "slow.py").write_text("import time\ndef search(query, fetch): time.sleep(60)\n")
+    hang.write_text("")
     t.keys("\x04")
     t.wait_for("slow: no answer", 10)
     t.keys(ESC)
-    (plugins / "slow.py").unlink()
+    hang.unlink()
     t.keys(ESC, "locked", "\x04")
     t.wait_for("Nothing was found")
     t.keys(ESC, ESC)
@@ -643,4 +647,172 @@ def test_pack_with_notes(term, tmp_path):
     rec = one_record(tmp_path)
     assert len(rec["highlights"]) == 1 and rec["files"][0]["locations"][0]["member"] == "book/a.md"
     t.keys(ESC)
+    t.quit()
+
+
+# ---------------------------------------------------------------- translation
+def test_translation_of_words(term, tmp_path):
+    from test_dictionaries import stardict
+    d = tmp_path / "dict"
+    d.mkdir()
+    stardict(d, entries={"mouse": "мышь\n\n  мышка", "go": "идти", "book": "книга", "look up": "искать в словаре"})
+    f = tmp_path / "a.txt"
+    f.write_text("The mice went into the books. Nobody could look up a wrod there.\n\nThe end.\n")
+    t = term(f)
+    t.wait_for("Page 1 of")
+    t.keys(RIGHT, "T")                                     # no dictionaries yet: the way to get one
+    t.wait_for("There are no dictionaries yet")
+    t.keys(ENTER, DOWN, ENTER)
+    t.wait_for("Dictionary: StarDict")
+    t.keys(str(d) + "/eng-rus.ifo", ENTER)
+    t.wait_for("The dictionary is added: English - Russian")
+    t.keys(ENTER, ESC)
+    t.wait_for("Word or phrase")
+    t.keys("Books", ENTER)
+    t.wait_for("книга")
+    t.keys("t", "zzzzz", ENTER)                     # another word, which is not there
+    t.wait_for("Not found: zzzzz")
+    t.keys(ESC, ENTER, RIGHT, "t")                  # the cursor: The, mice
+    t.wait_for("мышка")
+    assert "mice" in t.text()                       # the window does not hide the word
+    t.keys(ESC, RIGHT, "е")                         # the Russian layout
+    t.wait_for("идти")
+    t.keys(ESC, DOWN, HOME, ESC, "T", "look  up", ENTER)
+    t.wait_for("искать в словаре")
+    t.keys(ESC, ENTER, S_RIGHT, "T")                # words of a phrase one by one
+    t.wait_for("мышь")
+    t.keys(ESC, ESC, ESC, ESC)
+    t.wait_for("The last page")
+    t.keys(ENTER)
+    t.quit()
+
+
+# ---------------------------------------------------------------- plugins
+EVERYTHING = '''
+NAME = "Everything"
+VERSION = "2.0"
+DESCRIPTION = "One of each."
+
+def setup(api):
+    api.add_option("word", "Word", "dog")
+    api.add_option("loud", "Loud", False)
+
+    def count(books):
+        api.ui.message("Count", "Chosen: %d, all: %d" % (len(books), len(api.library.books())))
+        print("this must not be seen")
+
+    def crash(books):
+        return {}["no such key"]
+
+    def tag(books):
+        for b in books:
+            api.library.change(b["id"], tags=b["tags"] + [api.settings["word"]])
+
+    def about(page):
+        api.ui.show("About", "%s|%s|%s" % (page.text, page.chapter, page.book["title"]))
+
+    def note(book, note):
+        api.ui.status("Event: %s %s" % (note["kind"], note["text"]))
+
+    api.add_command("Count", count, key="F11")
+    api.add_command("Crash", crash)
+    api.add_command("Tag them", tag)
+    api.add_command("About the word", about, key="x", where="book")
+    api.add_dictionary(lambda word, lang: [(word, "from the plugin")], "Echo")
+    api.add_export("Lines", ".lines", lambda books: "\\n".join(n["text"] for b in books for n in b["notes"]))
+    api.on("note", note)
+'''
+
+
+def put_plugin(tmp_path, name, code):
+    d = tmp_path / "cfg" / "dorlib" / "plugins"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / (name + ".py")).write_text(code, encoding="utf-8")
+
+
+def test_a_plugin_in_the_program(term, tmp_path, books_dir):
+    put_plugin(tmp_path, "every", EVERYTHING)
+    put_plugin(tmp_path, "bad", "1 / 0")
+    t = term(books_dir)
+    t.wait_for("Scanning finished")
+    t.keys(ENTER, ESC)
+    t.keys("\x1b[23~")                              # F11
+    t.wait_for("Chosen: 1, all: 4")
+    t.keys(ENTER)
+    assert "must not be seen" not in t.text()
+    t.keys("\x1bp")
+    t.wait_for("Tag them")
+    assert "F11" in t.text()
+    t.keys(DOWN, ENTER)
+    t.wait_for("KeyError: 'no such key'")           # an error of a plugin is shown and the program goes on
+    t.keys(ENTER, "\x01", "\x1bp", DOWN, DOWN, ENTER)
+    assert [r["tags"] for r in records(tmp_path).values()] == [["dog"]] * 4
+    t.keys(ESC, ESC, "\x1bp", UP, ENTER)
+    t.wait_for("bad  - ZeroDivisionError")
+    t.wait_for("Everything 2.0  - One of each.")
+    t.keys(DOWN, ENTER, DOWN, ENTER)
+    t.wait_for("Word: dog")
+    t.keys(DOWN, ENTER)
+    t.wait_for("\u221a  Loud")
+    t.keys(ESC, DOWN, ENTER)
+    t.wait_for("Command: Tag them")
+    t.keys(ESC, UP, UP, ENTER)                      # Switch off
+    t.wait_for("Install from a file")
+    t.keys(ESC, "\x1bp")
+    assert "Tag them" not in t.text()
+    t.keys(ESC)
+    t.quit()
+
+
+def test_a_plugin_in_the_book(term, tmp_path):
+    put_plugin(tmp_path, "every", EVERYTHING)
+    f = tmp_path / "a.md"
+    f.write_text(NOTE_BOOK)
+    t = term(f)
+    t.wait_for("Page 1 of")
+    t.keys(RIGHT, ENTER, RIGHT, "x")
+    t.wait_for("quick|One|One")
+    t.keys(ESC, "t")
+    t.wait_for("from the plugin")
+    t.keys(ESC, "1")
+    t.wait_for("Event: highlight quick")
+    t.keys(ENTER)
+    t.wait_for("About the word")
+    t.keys(ESC, ESC, "q")
+    t.keys("\x0e", F2)                              # notes of the book, save
+    t.wait_for("Lines (.lines)")
+    t.keys(DOWN, ENTER)
+    t.wait_for("One.lines")
+    t.keys(str(tmp_path / "a.lines"), ENTER)
+    t.keys(ESC, ESC)
+    t.quit()
+    assert [p.read_text() for p in tmp_path.rglob("a.lines")] == ["quick"]
+
+
+def test_a_mistake_in_the_program_does_not_close_it(term, tmp_path, books_dir):
+    (tmp_path / "run.py").write_text("from dorlib import app\ndef cmd(self): raise ValueError('oops')\n"
+                                     "app.App.cmd_sort = cmd\napp.main()\n")
+    t = term(books_dir, script=tmp_path / "run.py", debug="")
+    t.wait_for("Scanning finished")
+    t.keys(ENTER, ESC, F5)
+    t.wait_for("ValueError: oops")
+    t.keys(ENTER)
+    t.quit()
+    assert "oops" in (tmp_path / "cfg" / "dorlib" / "plugins.log").read_text()
+
+
+def test_a_damaged_book_opens_without_the_bad_part(term, tmp_path):
+    import zipfile
+    data = epub()
+    f = tmp_path / "a.epub"
+    f.write_bytes(data)
+    with zipfile.ZipFile(str(f)) as z:
+        info = [i for i in z.infolist() if i.filename.endswith((".xhtml", ".html"))][-1]
+    at = info.header_offset + 30 + len(info.filename) + 5
+    f.write_bytes(data[:at] + b"\xff" * 20 + data[at + 20:])
+    t = term(f)
+    t.wait_for("The file is damaged. Parts that cannot be read are left")
+    t.keys(ENTER)
+    t.wait_for("Page 1 of")
+    t.keys("q")
     t.quit()

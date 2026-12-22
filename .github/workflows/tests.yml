@@ -35,7 +35,7 @@ jobs:
         if: runner.os == 'Windows'
         run: python -m pip install pywinpty
       - name: Lint
-        run: python -m pyflakes dorlib tests
+        run: python -m pyflakes dorlib tests examples
       - name: Unit and terminal tests
         run: python -m pytest -v -rP -n auto tests
       - name: Command works after install
@@ -65,7 +65,7 @@ jobs:
             python$1 -m venv "$RUNNER_TEMP/$1" && . "$RUNNER_TEMP/$1/bin/activate" &&
             python -m pip install -q --upgrade pip &&
             python -m pip install -q . pytest pytest-xdist pyte pyflakes &&
-            python --version && python -m pyflakes dorlib tests &&
+            python --version && python -m pyflakes dorlib tests examples &&
             python -m pytest -v -rP -n auto tests &&
             dorli --version && dorlib --version &&
             python -c "import curses, sqlite3, dorlib.app; print('curses ok')"

@@ -4,7 +4,7 @@ import os
 
 from . import library
 from .i18n import _, N_
-from .textutil import display_width
+from .textutil import display_width, to_latin
 from .ui import _BUTTON5, _human, clip_left, wrap_ranges
 
 STATUS_NAMES = {"new": N_("Not started"), "reading": N_("Reading"),
@@ -72,6 +72,8 @@ class Card:
                 self.draw()
                 self.ui.refresh()
                 k = self.ui.read_key()
+                if isinstance(k, str) and len(k) == 1:
+                    k = to_latin(k)         # the letters work in the Russian layout too
                 last = len(FIELDS) - 1
                 if k in ("Esc", "F4", "F10", "q"):
                     return None

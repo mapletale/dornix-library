@@ -5,6 +5,7 @@ import time
 from . import config, library, sources
 from .card import FIELDS, shown
 from .i18n import _, N_
+from .registry import registry
 from .textutil import display_width
 from .ui import clip
 
@@ -22,7 +23,7 @@ class Finder:
     def __init__(self, app):
         self.app = app
         self.ui = app.ui
-        self.sources = [s for s in sources.load()[0] if sources.usable(s, app.cfg)]
+        self.sources = [s for s in registry.sources if sources.usable(s, app.cfg)]
 
     def run(self, ids):
         """Search for every book in turn. Return the number of changed cards."""
@@ -34,7 +35,7 @@ class Finder:
         if not app.cfg["online"]:
             if not self.ui.confirm(title, _(
                     "The title, the author and the ISBN of the book will be sent to: %s. Nothing else is "
-                    "sent, and only when you search. Continue?") % ", ".join(s.NAME for s in self.sources),
+                    "sent, and only when you search. Continue?") % ", ".join(s.name for s in self.sources),
                     cancel=False):
                 return 0
             app.cfg["online"] = True
@@ -178,29 +179,28 @@ class Finder:
 
 def choose_sources(app):
     """Switch the sources on and off; the key for Google Books."""
-    found, bad = sources.load()
+    found = registry.sources
+
+    def key_of(s):
+        return sources.settings(s, app.cfg).get(s.needs) if s.needs else True
 
     def lines():
-        out = []
-        for s in found:
-            need = getattr(s, "NEEDS_KEY", None)
-            note = "  " + _("(needs a free key)") if need and not app.cfg.get(need) else ""
-            out.append(("\u221a" if sources.usable(s, app.cfg) else " ", s.NAME + note))
-        return out + [("!", "%s: %s" % b) for b in bad]
+        return [("\u221a" if sources.usable(s, app.cfg) else " ",
+                 s.name + ("" if key_of(s) else "  " + _("(needs a free key)"))) for s in found]
 
     def toggle(i):
-        if i >= len(found):
-            return
         s, off = found[i], app.cfg["sources_off"]
-        need = getattr(s, "NEEDS_KEY", None)
-        if need and not app.cfg.get(need):
-            key = app.ui.prompt(s.NAME, _("API key (made for free in Google Cloud Console):"), "", width=66)
+        on = s.name in off
+        if not key_of(s):
+            ask = _("API key (made for free in Google Cloud Console):")
+            if s.owner:
+                ask = next((o["label"] for o in s.owner.options if o["key"] == s.needs), s.needs) + ":"
+            key = app.ui.prompt(s.name, ask, "", width=66)
             if not key or not key.strip():
                 return
-            app.cfg[need] = key.strip()
-            off = [n for n in off if n != s.NAME]
-        else:
-            off = [n for n in off if n != s.NAME] if s.NAME in off else off + [s.NAME]
-        app.cfg["sources_off"] = off
+            sources.settings(s, app.cfg)[s.needs] = key.strip()
+            on = True
+        off = [n for n in off if n != s.name]
+        app.cfg["sources_off"] = off if on else off + [s.name]
         config.save_config(app.cfg)
-    app.ui.check_list(_("Sources of facts"), lines, toggle, hint=_("Plugins: %s") % sources.plugins_dir())
+    app.ui.check_list(_("Sources of facts"), lines, toggle, hint=_("More sources: Plugins, Manage plugins"))

@@ -89,7 +89,7 @@ def _win_paste():
 
 
 def copy(text):
-    """Copy to the system clipboard. Return True on success."""
+    """Copy to the system clipboard. Return True on success, or when the terminal was asked to do it."""
     if sys.platform == "win32":
         try:
             return _win_copy(text)
@@ -106,12 +106,13 @@ def copy(text):
         except (OSError, subprocess.SubprocessError):
             continue
     # OSC 52 works in many terminals, including over ssh
-    if len(data) < 100000 and sys.stdout.isatty():
+    if len(data) < 100000 and sys.__stdout__.isatty():
         try:
             seq = "\x1b]52;c;" + base64.b64encode(data).decode("ascii") + "\x07"
             if os.environ.get("TMUX"):
                 seq = "\x1bPtmux;\x1b" + seq + "\x1b\\"
-            os.write(sys.stdout.fileno(), seq.encode("ascii"))
+            os.write(sys.__stdout__.fileno(), seq.encode("ascii"))
+            return True             # there is no answer to tell whether the terminal allows it
         except OSError:
             pass
     return False

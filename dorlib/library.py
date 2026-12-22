@@ -23,7 +23,7 @@ from . import bookinfo, config, notes as notes_
 from .query import compile_query, fold, quote
 
 FORMAT = 1                  # version of the JSON files
-INDEX = 3                   # version of the SQLite tables
+INDEX = 4                   # version of the SQLite tables
 # version -> function(record) that turns a record of that version into the next one
 MIGRATIONS = {}
 
@@ -45,6 +45,7 @@ CREATE INDEX loc_path ON locations(path);
 CREATE INDEX loc_book ON locations(book);
 CREATE INDEX file_book ON files(book);
 CREATE TABLE rejected(path TEXT PRIMARY KEY, size INTEGER, mtime INTEGER, problems TEXT);
+CREATE TABLE state(key TEXT PRIMARY KEY, value TEXT);
 """
 
 
@@ -163,6 +164,8 @@ class Library:
         self.removed_dir = os.path.join(self.root, "removed")
         self.index_path = os.path.join(self.root, "index.sqlite")
         self.meta_path = os.path.join(self.root, "library.json")
+        self.news = []              # [(event, argument)] for the plugins, see App.tell_plugins()
+        self._removed = None        # (time of the folder, {sha256: id}), see _take_removed()
         self.broken = []            # names of card files that cannot be read
         self.db = None
         os.makedirs(self.books_dir, exist_ok=True)
@@ -199,6 +202,16 @@ class Library:
         self.meta.update(data)
         if version < FORMAT:
             self._upgrade(version)
+
+    def _reload_meta(self):
+        """Take what another running copy of the program has changed, before a change of our own."""
+        try:
+            with open(self.meta_path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return
+        if isinstance(data, dict) and data.get("format") == FORMAT and isinstance(data.get("folders"), list):
+            self.meta = data
 
     def save_meta(self):
         config.write_atomic(self.meta_path, config.dump_json(self.meta))
@@ -245,6 +258,7 @@ class Library:
 
     def set_folder(self, path, texts=True):
         path = os.path.abspath(path)
+        self._reload_meta()
         for f in self.folders:
             if f["path"] == path:
                 f["texts"] = texts
@@ -254,6 +268,7 @@ class Library:
         self.save_meta()
 
     def drop_folder(self, path):
+        self._reload_meta()
         self.meta["folders"] = [f for f in self.folders if f["path"] != path]
         self.save_meta()
 
@@ -396,6 +411,7 @@ class Library:
             rec["id"] = "%s-%d" % (base, n)
             n += 1
         self.save(rec, durable, commit)
+        self.news.append(("added", rec["id"]))
         return rec["id"], how
 
     @staticmethod
@@ -436,7 +452,9 @@ class Library:
                     found[i] = note
                     return
             found.append(note)
-        return self.update(book_id, change)
+        rec = self.update(book_id, change)
+        self.news.append(("note", (book_id, note)))
+        return rec
 
     def drop_note(self, book_id, note_id):
         def change(rec):
@@ -467,6 +485,7 @@ class Library:
 
     def set_virtual(self, name, query, old=None):
         """Add a virtual library, or change the one called old (or name)."""
+        self._reload_meta()
         out, new = [], {"name": name, "query": query}
         for v in self.virtual:
             if v["name"] in (old or name, name):
@@ -479,6 +498,7 @@ class Library:
         self.save_meta()
 
     def drop_virtual(self, name):
+        self._reload_meta()
         self.meta["virtual"] = [v for v in self.virtual if v["name"] != name]
         self.save_meta()
 
@@ -494,6 +514,7 @@ class Library:
     def remove(self, book_id):
         """Take a book out of the library. The card is kept aside; the book file is not touched."""
         os.replace(self._path(book_id), os.path.join(self.removed_dir, book_id + ".json"))
+        self._removed = None
         self._unindex(book_id)
         self.db.commit()
 
@@ -502,6 +523,7 @@ class Library:
             rec = self.get(book_id, self.removed_dir)
             if rec and not any(self.find_sha(f["sha256"]) for f in rec["files"]):
                 os.replace(os.path.join(self.removed_dir, book_id + ".json"), self._path(book_id))
+                self._removed = None
                 self._index(rec)
                 self.db.execute("DELETE FROM rejected")     # its file may have been moved meanwhile
                 self.db.commit()
@@ -509,11 +531,16 @@ class Library:
         return False
 
     def _take_removed(self, sha):
-        for rec in self.removed():
-            if any(f["sha256"] == sha for f in rec["files"]):
-                os.remove(os.path.join(self.removed_dir, rec["id"] + ".json"))
-                return rec
-        return None
+        # a scan asks this for every new book, so the cards are read again only after a change
+        stamp = os.stat(self.removed_dir).st_mtime_ns
+        if self._removed is None or self._removed[0] != stamp:
+            self._removed = stamp, {f["sha256"]: rec["id"] for rec in self.removed() for f in rec["files"]}
+        book_id = self._removed[1].get(sha)
+        rec = self.get(book_id, self.removed_dir) if book_id else None
+        if rec:
+            os.remove(os.path.join(self.removed_dir, book_id + ".json"))
+            self._removed = None
+        return rec
 
 
 _NUM = re.compile(r"\d+(?:\.\d+)?")
@@ -528,12 +555,27 @@ SORTS = ("author", "title", "series", "format", "percent", "status", "rating", "
 _NEWEST_FIRST = ("percent", "rating", "added", "opened")
 
 
+_ARTICLES = {
+    "en": re.compile(r"(?:the|an?)\s+(?=\S)"), "fr": re.compile(r"(?:(?:les?|la|une?|des)\s+|l['\u2019])(?=\S)"),
+    "de": re.compile(r"(?:der|die|das|eine?)\s+(?=\S)"), "es": re.compile(r"(?:el|l[ao]s?|un[ao]?)\s+(?=\S)"),
+    "it": re.compile(r"(?:(?:il|l[aeo]|i|gli|un[ao]?)\s+|l['\u2019])(?=\S)"),
+}
+_THE = re.compile(r"the\s+(?=\S)")
+
+
+def title_key(title, lang):
+    """The title for sorting, as in library catalogues: without the article at the start."""
+    title = fold(title).lstrip("\u00ab\u201c\u201e\"'(\u2026. ") or fold(title)
+    m = _ARTICLES.get(lang[:2].lower(), _THE).match(title)
+    return title[m.end():] if m else title
+
+
 def sort_rows(rows, key, reverse=False):
     """Sort by a column; ties go by author, series and title. Empty values are always last."""
     def tie(r):
-        return fold(r.sort), fold(r.series), number_key(r.number), fold(r.title)
+        return fold(r.sort), fold(r.series), number_key(r.number), title_key(r.title, r.lang)
     primary = {
-        "author": lambda r: fold(r.sort), "title": lambda r: fold(r.title),
+        "author": lambda r: fold(r.sort), "title": lambda r: title_key(r.title, r.lang),
         "series": lambda r: fold(r.series), "format": lambda r: r.format,
         "percent": lambda r: r.percent, "rating": lambda r: r.rating, "year": lambda r: r.year,
         "status": lambda r: STATUSES.index(r.status) + 1 if r.status in STATUSES else 0,

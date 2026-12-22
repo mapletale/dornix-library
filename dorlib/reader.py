@@ -27,6 +27,11 @@ MIN_PAGE = 36           # narrowest page of a two-page spread
 MAX_PAGE = 66           # widest page, for comfortable reading
 TITLE_PAGE = -1         # chapter index of the title page
 _WORD = re.compile(r"\S+")
+# keys that a plugin cannot take
+READER_KEYS = set("qQnpvVbBmMlLfFuUcCtTgGNjJhHyYwW/+=-_?1234560 ") | {
+    "Esc", "Enter", "Tab", "Backspace", "Up", "Down", "Left", "Right", "PgUp", "PgDn", "Home", "End", "Del", "Mouse", "Resize",
+    "F1", "F3", "F4", "F5", "F7", "F9", "F10", "S-F7", "C-q", "M-x", "C-g", "C-f", "C-l", "C-c", "C-Ins", "M-Left",
+    "C-Left", "C-Right", "C-Home", "C-End", "S-Left", "S-Right", "S-Up", "S-Down", "S-Home", "S-End", "S-PgUp", "S-PgDn"}
 
 
 class Entry:
@@ -382,6 +387,8 @@ class Reader(CursorMode):
                 self.go_to_note(self._note)
                 self._peek = peek
             while True:
+                if self.notes and self.notes.lib.news:
+                    ui.app.tell_plugins()
                 self.draw()
                 ui.refresh()
                 k = ui.read_key()
@@ -421,7 +428,9 @@ class Reader(CursorMode):
                     self.footnotes()
                 elif k in ("u", "U", "M-Left"):
                     self.back()
-                elif k in ("Tab", "c", "C", "t", "F9"):
+                elif k in ("t", "T"):
+                    self.translate()
+                elif k in ("Tab", "c", "C", "F9"):
                     self.contents()
                 elif k in ("g", "G", "C-g", "F5"):
                     self.goto()
@@ -445,6 +454,8 @@ class Reader(CursorMode):
                     self.ui.view_text(_("Reading mode"), help_part("reading"))
                 elif k == "Mouse":
                     self._mouse()
+                else:
+                    self.plugin_key(k)
                 self._follow_page()
         finally:
             ui.overlay = old

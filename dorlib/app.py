@@ -8,8 +8,9 @@ import signal
 import sqlite3
 import sys
 import time
+import traceback
 
-from . import __version__, bookinfo, books, config, dlbook, library, notes, online, scan
+from . import __version__, bookinfo, books, bridge, config, dlbook, library, notes, online, plugins, scan
 from .card import Card, STATUS_NAMES, stars
 from .cursor import BookNotes, COLOR_NAMES
 from .external import open_with_system
@@ -18,9 +19,11 @@ from .i18n import _, N_, LANGUAGES, set_language, get_language
 from .keys import KeyReader
 from .noteslist import NotesList
 from .panels import Browser, draw_details
-from .reader import Reader
+from .reader import READER_KEYS, Reader
+from .registry import registry
 from .textutil import display_width
 from .themes import Palette, THEMES, THEME_ORDER
+from .translate import Dictionaries
 from .ui import UI, clip, clip_left, hot_match, parse_hot, _BUTTON5
 
 WINDOWS = sys.platform == "win32"
@@ -85,11 +88,35 @@ def _reason(e):
     return _(text)
 
 
+class _Quiet:
+    """Takes what a plugin or a library prints: it would spoil the screen."""
+
+    encoding, errors = "utf-8", "replace"
+
+    def __init__(self):
+        self.line = ""
+
+    def write(self, text):
+        self.line += str(text)
+        *lines, self.line = self.line[-10000:].split("\n")
+        for l in lines:
+            if l.strip():
+                plugins.log("print", l)
+        return len(text)
+
+    def flush(self):
+        pass
+
+    def isatty(self):
+        return False
+
+
 class App:
-    def __init__(self, args, lib):
+    def __init__(self, args, lib, cfg=None, manager=None):
         self.args = args
         self.lib = lib
-        self.cfg = config.load_config()
+        self.cfg = cfg if cfg is not None else config.load_config()
+        self.plugins = manager or plugins.Manager(self.cfg)
         self.pal = Palette()
         self.ui = UI(self)
         self.msg = None
@@ -111,6 +138,8 @@ class App:
         self.browser = Browser(self)
         self.focus = "list"     # or "browser"
         self.menus = self._build_menus()
+        self.plugins.bridge = bridge.Bridge(self)
+        self.plugins.on_error = self._plugin_error
 
     # ================================================================ startup
     def run(self):
@@ -122,9 +151,13 @@ class App:
         for name in ("COLUMNS", "LINES"):       # the real window size, not what a script has exported
             os.environ.pop(name, None)
         cp = _win_utf8_console()
+        out, err = sys.stdout, sys.stderr
+        if not os.environ.get("DORLIB_DEBUG"):
+            sys.stdout = sys.stderr = _Quiet()
         try:
             curses.wrapper(self._main)
         finally:
+            sys.stdout, sys.stderr = out, err
             _win_restore_console(cp)
             self.lib.close()
 
@@ -153,8 +186,11 @@ class App:
         self._tty_write("\x1b[?2004h")
         self.reload()
         try:
-            self._open_args()
+            self._guard(self._failed_plugins)
+            self.plugins.emit("start")
+            self._guard(self._open_args)
             self.loop()
+            self.plugins.emit("exit")
         finally:
             self._tty_write("\x1b[?2004l")
             if self.cfg["mouse"]:
@@ -171,8 +207,8 @@ class App:
         if WINDOWS:
             return      # Windows console via PDCurses: no escape sequences needed
         try:
-            sys.stdout.flush()
-            os.write(sys.stdout.fileno(), s.encode("ascii"))
+            sys.__stdout__.flush()
+            os.write(sys.__stdout__.fileno(), s.encode("ascii"))
         except OSError:
             pass
 
@@ -427,14 +463,49 @@ class App:
     def _dispatch(self, k):
         if self.msg and time.monotonic() - self.msg_time > 0.3:
             self.msg = None
+        self._guard(self.handle, k)
+
+    def _guard(self, fn, *args):
+        """Nothing that goes wrong in one command closes the program."""
         try:
-            self.handle(k)
+            fn(*args)
         except (OSError, sqlite3.Error, library.LibraryError) as e:
             # a full disk or a folder without write permission must not close the program
-            self.ui.overlay = None
-            self.ui.message(_("Error"), str(e), error=True)
+            self._show_error(str(e))
             if os.environ.get("DORLIB_DEBUG"):
                 raise
+        except Exception as e:              # a mistake in the program: write it down and go on
+            if os.environ.get("DORLIB_DEBUG"):
+                raise
+            plugins.log("dorlib", "".join(traceback.format_exception(type(e), e, e.__traceback__)))
+            self._show_error(_("Something went wrong in the program: %s\nYour data is safe. The details are in the "
+                               "file:\n%s") % ("%s: %s" % (type(e).__name__, e), plugins.log_path()))
+        self.tell_plugins()
+
+    def _show_error(self, text):
+        self.ui.overlay = None
+        try:
+            self.lib.db.commit()            # what was already done stays
+        except (sqlite3.Error, AttributeError):
+            pass
+        self.ui.message(_("Error"), text, error=True)
+
+    def tell_plugins(self):
+        """Tell the plugins what has happened, after it is all done."""
+        found, self.lib.news = self.lib.news, []
+        for event in ("added", "note"):
+            args = [a for e, a in found if e == event]
+            if not args or not any(i.name == event for i in registry.events):
+                continue
+            if event == "added":
+                recs = [r for r in map(self.lib.get, dict.fromkeys(args)) if r]
+                calls = [([bridge.card(r) for r in recs],)] if recs else []
+            else:
+                calls = [(bridge.card(r), bridge.note(n)) for r, n in ((self.lib.get(i), n) for i, n in args) if r]
+            for a in calls:
+                self.plugins.emit(event, *a)
+            self.reload()
+        self.lib.news = []                  # changes made by the plugins themselves are not news
 
     def handle(self, k):
         if isinstance(k, tuple):
@@ -469,6 +540,9 @@ class App:
             return self.cmd_mark()
         if k in BIND:
             return self.execute(BIND[k])
+        own = next((c for c in registry.commands if c.key == k and c.where == "list"), None)
+        if own:
+            return self._run_plugin(own)
         if k == "Esc":
             if self.query:
                 self.set_query("")
@@ -535,7 +609,7 @@ class App:
                 (_("&Scan folders"), "scan"), (_("&Folders..."), "folders"),
                 (_("&Add a book..."), "add"), None,
                 (_("&Virtual libraries..."), "virtual"), (_("&Tags of the library..."), "all_tags"),
-                (_("S&ources of facts..."), "sources"), None,
+                (_("S&ources of facts..."), "sources"), (_("&Dictionaries..."), "dictionaries"), None,
                 (_("&Removed books..."), "removed"), None, (_("E&xit"), "quit"),
             ]),
             (_("&Book"), [
@@ -557,6 +631,8 @@ class App:
                 (_("&Mouse"), "toggle_mouse"), None,
                 (_("&Tags panel"), "toggle_browser"), (_("&Book panel"), "toggle_details"), None, (_("&Language..."), "language"),
             ]),
+            (_("&Plugins"), [(clip(c.name.replace("&", ""), 50)[0], c) for c in registry.commands if c.where == "list"] + [
+                (_("&Manage plugins..."), "plugins")]),
             (_("&Help"), [(_("&Keys and commands"), "help"), (_("&About"), "about")]),
         ]
 
@@ -586,8 +662,8 @@ class App:
             a, b = self.menu_x[mi] if mi < len(self.menu_x) else (max(0, W - 12), W)
             self.ui.fill(0, a, b - a, p["menu_sel"])
             self.ui.put_hot(0, a + 1, title, p["menu_sel"], p["menu_sel_hot"])
-            rows = [it and (it[0], _key_label(next((k for k, v in BIND.items() if v == it[1]), "")), it[1])
-                    for it in items]
+            rows = [it and (it[0], _key_label((next((k for k, v in BIND.items() if v == it[1]), "")
+                                               if isinstance(it[1], str) else it[1].key) or ""), it[1]) for it in items]
             lw = max(display_width(parse_hot(r[0])[0]) for r in rows if r) + 4
             kw = max(display_width(r[1]) for r in rows if r)
             w = min(lw + kw + 4, W)
@@ -657,11 +733,38 @@ class App:
                 for it in items:
                     if it is not None:
                         t, hi = parse_hot(it[0])
-                        if hot_match(k, t[hi]):
+                        if hi >= 0 and hot_match(k, t[hi]):
                             return self.execute(it[1])
 
     def execute(self, cmd):
+        if not isinstance(cmd, str):
+            return self._run_plugin(cmd)
         return getattr(self, "cmd_" + cmd)()
+
+    # ================================================================ plugins
+    def _run_plugin(self, command):
+        chosen = [bridge.card(r) for r in map(self.lib.get, self.targets()) if r]
+        self.plugins.call(command, command.run, chosen)
+        self.reload()
+
+    def _plugin_error(self, plugin, text):
+        self.ui.message(_("Plugin: %s") % (plugin.name if plugin else ""), _(text), error=True)
+
+    def _failed_plugins(self):
+        bad = [p for p in self.plugins.plugins if p.state == "failed"]
+        if bad:
+            self.message(_("Plugins that do not work: %s. See Plugins, Manage plugins") % ", ".join(p.name for p in bad),
+                         error=True)
+
+    def plugins_changed(self):
+        self.menus = self._build_menus()
+
+    def cmd_plugins(self):
+        bridge.PluginList(self).run()
+        self.reload()
+
+    def cmd_dictionaries(self):
+        Dictionaries(self).run()
 
     # ================================================================ reading
     def _busy(self, text):
@@ -684,6 +787,8 @@ class App:
                 return None
             self._busy(_("Opening the book..."))
             try:
+                if not bookinfo.is_known(f["type"]):
+                    raise books.BookError(_("the plugin that reads this format is missing or switched off"))
                 name, data = scan.read_member(loc["path"], loc["member"])
                 if library.sha256(data) != f["sha256"]:
                     raise books.BookError(_("the file has changed; scan the folder or show where the file is"))
@@ -694,6 +799,7 @@ class App:
                 return None
             book.title = library.value(rec, "title")
             book.author = library.authors_text(rec)
+            book.lang = library.value(rec, "lang")
             return book
         if self.ui.confirm(_("Reading mode"), _("The file of this book is missing. Show where it is now?")):
             self.locate(rec["id"])
@@ -744,10 +850,15 @@ class App:
         reader = Reader(self.ui, book, rec["position"], self.cfg, moved, BookNotes(self.lib, book_id, book), note)
         if reader.lost:
             self.message(_("The old place was not found in the text; starting from the beginning"))
+        if book.damaged:
+            self.ui.message(book.title, _("The file is damaged. Parts that cannot be read are left out: %d") % book.damaged,
+                            error=True)
+        self.plugins.emit("opened", bridge.card(rec))
         try:
             reader.run()
         finally:
             moved(reader.place())       # also when the terminal window is closed
+        self.plugins.emit("closed", bridge.card(self.lib.get(book_id) or rec))
         if before != [self.cfg[k] for k in keys]:
             config.save_config(self.cfg)
         self.scr.clear()
@@ -1108,7 +1219,7 @@ class App:
         """Save notes as Markdown. chosen: [(book id, note)] in this order; otherwise all of the books."""
         labels = {c: _(n) for c, n in COLOR_NAMES.items() if c}
         labels.update(note=_("Comment on the whole book"), bookmark=_("Bookmark"), comment=_("comment"))
-        out, name = [], ""
+        out, given, name = [], [], ""
         for book_id in ids:
             rec = self.lib.get(book_id)
             if rec is None:
@@ -1120,16 +1231,33 @@ class App:
             title = library.value(rec, "title")
             about = ", ".join(x for x in (library.value(rec, "publisher"), library.value(rec, "year")) if x)
             out.append(notes.markdown(title, library.authors_text(rec), about, rec.get("note") or "", found, labels))
+            given.append(dict(bridge.card(rec), notes=[bridge.note(n) for n in found]))
             name = title
         if not out:
             self.ui.message(_("Export the notes"), _("There are no notes yet."))
             return
-        path = self._ask_path(_("Export the notes"), (name if len(out) == 1 else _("Notes")) + ".md")
+        write, ending = None, ".md"
+        if registry.exports:
+            kinds = ["Markdown"] + ["%s (%s)" % (e.name, e.extension) for e in registry.exports]
+            i = self.ui.choose(_("Export the notes"), kinds)
+            if i is None:
+                return
+            if i:
+                write, ending = registry.exports[i - 1], registry.exports[i - 1].extension
+        path = self._ask_path(_("Export the notes"), (name if len(out) == 1 else _("Notes")) + ending)
         if path:
+            data = "\n".join(out)
+            if write:
+                data, error = self.plugins.call(write, write.write, given)
+                if error:
+                    return
+                if not isinstance(data, (str, bytes)):
+                    self._plugin_error(write.owner, "write() must return text or bytes")
+                    return
             if any(loc["path"] == path for i in ids for _f, loc in library.locations(self.lib.get(i))):
                 self.ui.message(_("Export the notes"), _("This is the file of the book itself."), error=True)
                 return
-            config.write_atomic(path, "\n".join(out).encode("utf-8", "replace"))
+            config.write_atomic(path, data if isinstance(data, bytes) else data.encode("utf-8", "replace"))
             self.message(_("Saved: %s") % path)
 
     def cmd_pack(self):
@@ -1314,6 +1442,10 @@ class App:
             self.ui.message(title, _("The file is already missing."))
             return
         for f, loc in library.locations(rec):
+            if loc["path"] in paths and not self._still_there(f, loc):
+                self.ui.message(title, _("The file has changed and may hold another book now. Scan the folder first:\n%s")
+                                % loc["path"], error=True)
+                return
             if loc["member"] and loc["path"] in paths:
                 if sum(1 for _x in scan.open_file(loc["path"])) > 1:
                     self.ui.message(title, _("The book is inside an archive with other books:\n%s") % loc["path"],
@@ -1327,6 +1459,13 @@ class App:
         self.lib.remove(rec["id"])
         self.reload()
         self.message(_("The file is deleted"))
+
+    @staticmethod
+    def _still_there(f, loc):
+        try:
+            return library.sha256(scan.read_member(loc["path"], loc["member"])[1]) == f["sha256"]
+        except (KeyError, books.BookError) + books.DAMAGED:
+            return False
 
     # ================================================================ list commands
     def set_sort(self, key, reverse=False):
@@ -1415,7 +1554,7 @@ class App:
         self.running = False
 
 
-MENU_ALT = ["l", "b", "i", "v", "h"]
+MENU_ALT = ["l", "b", "i", "v", "p", "h"]
 
 BIND = {
     "F1": "help", "F2": "scan", "F3": "add", "F4": "card", "F5": "sort", "S-F5": "reverse",
@@ -1423,6 +1562,10 @@ BIND = {
     "Enter": "read", "M-x": "quit", "C-q": "quit", "S-F10": "quit", "C-a": "mark_all",
     "C-t": "tags", "C-n": "notes", "C-d": "online", "C-l": "virtual", "C-b": "toggle_browser", "C-e": "toggle_details",
 }
+
+# keys of the list that a plugin cannot take
+LIST_KEYS = {"Up", "Down", "PgUp", "PgDn", "Home", "End", "C-Home", "C-End", "Ins", "S-Down", "Tab", "S-Tab", "Esc",
+             "Backspace", "Mouse", "Resize"}
 
 _KEY_NAMES = {"C-": "Ctrl+", "M-": "Alt+", "S-": "Shift+"}
 
@@ -1440,7 +1583,11 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="dorli", description=_("Dornix Library - a console book library and reader."))
     ap.add_argument("files", nargs="*", help=_("books to add (one book is opened at once) or folders to scan"))
     ap.add_argument("-V", "--version", action="version", version="dorli " + __version__)
+    ap.add_argument("--no-plugins", action="store_true", help=_("start without plugins"))
+    ap.add_argument("--check-plugin", metavar=_("FILE"), help=_("load a plugin, say what it adds and exit"))
     args = ap.parse_args(argv)
+    if args.check_plugin:
+        sys.exit(0 if plugins.check(args.check_plugin) else 1)
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         sys.stderr.write(_("dorli: a terminal is required\n"))
         sys.exit(1)
@@ -1455,7 +1602,11 @@ def main(argv=None):
     except (library.LibraryError, OSError, sqlite3.Error) as e:
         sys.stderr.write("dorli: %s\n" % e)
         sys.exit(1)
-    App(args, lib).run()
+    cfg = config.load_config()
+    manager = plugins.Manager(cfg, taken={"list": set(BIND) | LIST_KEYS, "book": READER_KEYS})
+    manager.safe = args.no_plugins
+    manager.start(lambda p: (sys.stderr.write(_("Loading the plugin: %s") % p.name + "\r"), sys.stderr.flush()))
+    App(args, lib, cfg, manager).run()
 
 
 if __name__ == "__main__":

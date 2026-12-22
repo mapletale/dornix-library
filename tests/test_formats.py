@@ -1,5 +1,6 @@
 """Facts from the formats that have a card but no reader yet, and from calibre's metadata.opf."""
 
+import io
 import struct
 import zlib
 
@@ -120,3 +121,25 @@ def test_what_converters_write_is_not_a_fact():
 def test_markdown_front_matter():
     i = bookinfo.read("x.md", b"---\ntitle: \"Walden\"\nauthor: H. D. Thoreau\ndate: 1854-08-09\n---\n# Economy\n")
     assert (i["title"], i["authors"], i["year"]) == ("Walden", ["H. D. Thoreau"], "1854")
+
+
+def test_any_damage_is_a_book_error():
+    """Whatever is wrong inside an archive, a scan goes on and the program stays open."""
+    import zipfile
+    from dorlib import bookinfo, books
+    from samples import epub
+    whole = epub()
+    for method in (zipfile.ZIP_DEFLATED, zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA):
+        out = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(whole)) as a, zipfile.ZipFile(out, "w", method) as b:
+            for i in a.infolist():
+                b.writestr(i.filename, a.read(i))
+        data = out.getvalue()
+        assert books.load("a.epub", data=data).damaged == 0
+        for at in range(40, len(data) - 30, 23):
+            bad = data[:at] + b"\xff" * 12 + data[at + 12:]
+            for fn in (bookinfo.read, bookinfo.cover, lambda n, d: books.load(n, data=d)):
+                try:
+                    fn("a.epub", bad)
+                except books.BookError as e:
+                    assert str(e)
