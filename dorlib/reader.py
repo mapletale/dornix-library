@@ -389,9 +389,7 @@ class Reader(CursorMode):
                 self._relayout(H, W)
                 step = 2 if self.two else 1
                 last = len(self.pages) - 1
-                app = ui.app
-                if getattr(app, "msg", None) and time.monotonic() - app.msg_time > 0.3:
-                    app.msg = None
+                ui.app.msg = None           # it has been on the screen; the next one may come at once
                 if isinstance(k, tuple):
                     continue
                 if len(k) == 1:
