@@ -21,6 +21,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 class WinTerm:
     def __init__(self, tmp_path, args, rows=25, cols=90):
+        library = tmp_path / "appdata" / "dorlib" / "library" / "library.json"
+        if not library.exists():
+            library.parent.mkdir(parents=True)
+            library.write_text('{"format": 1, "folders": [], "copy_books": false}')
         env = dict(os.environ, APPDATA=str(tmp_path / "appdata"),
                    LOCALAPPDATA=str(tmp_path / "local"), PYTHONPATH=ROOT,
                    PYTHONIOENCODING="utf-8", DORLIB_DEBUG="1")
@@ -137,7 +141,7 @@ def test_windows_scan_read_restart(wterm, tmp_path):
 
 
 def test_windows_russian_ui(wterm, tmp_path):
-    (tmp_path / "appdata" / "dorlib").mkdir(parents=True)
+    (tmp_path / "appdata" / "dorlib").mkdir(parents=True, exist_ok=True)
     (tmp_path / "appdata" / "dorlib" / "config.json").write_text('{"language": "ru"}', encoding="utf-8")
     t = wterm()
     t.wait_for("Библиотека пуста")

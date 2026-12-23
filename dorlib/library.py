@@ -1,13 +1,15 @@
 """The library: one JSON file per book, and an SQLite index built from them.
 
-    <data>/library.json        format version and the folders to scan
+    <data>/library.json        format version, the folders to scan, the book folder, virtual libraries
     <data>/books/<id>.json     the card, the reading place, notes: the only source of truth
     <data>/removed/<id>.json   cards of books taken out of the library
-    <data>/backups/            copies made before the data format is upgraded
+    <data>/backups/            copies made before the data format is upgraded and before a restore
+    <data>/restoring/          a backup that is being put in place, see finish_restore()
     <data>/index.sqlite        list and search; can be deleted and is built again
 
 A book is recognized by the SHA-256 of its contents, never by its path.
-The module does not depend on curses and never writes to a book file.
+The module does not depend on curses and never writes to a book file. The library's own copies of
+books are made by bookfolder.py.
 """
 
 import hashlib
@@ -153,7 +155,10 @@ def is_record(rec):
             and isinstance(rec.get("meta"), dict) and isinstance(rec.get("edits"), dict)
             and isinstance(rec.get("files"), list) and bool(rec["files"])
             and all(isinstance(f, dict) and isinstance(f.get("sha256"), str)
-                    and isinstance(f.get("locations"), list) for f in rec["files"]))
+                    and isinstance(f.get("locations"), list)
+                    and all(isinstance(x, dict) and isinstance(x.get("path"), str) and isinstance(x.get("member"), str)
+                            and isinstance(x.get("size"), int) and isinstance(x.get("mtime"), int)
+                            for x in f["locations"]) for f in rec["files"]))
 
 
 # ---------------------------------------------------------------- the library
@@ -168,6 +173,7 @@ class Library:
         self._removed = None        # (time of the folder, {sha256: id}), see _take_removed()
         self.broken = []            # names of card files that cannot be read
         self.db = None
+        self.finish_restore()
         os.makedirs(self.books_dir, exist_ok=True)
         os.makedirs(self.removed_dir, exist_ok=True)
         self._load_meta()
@@ -250,6 +256,77 @@ class Library:
             return shutil.make_archive(base, "zip", tmp)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+    # ---------------------------------------------------------- the book folder
+    @property
+    def book_folder(self):
+        """The folder with the library's own copies of books, or "" if it was never chosen."""
+        path = self.meta.get("book_folder")
+        return path if isinstance(path, str) else ""
+
+    @property
+    def copy_books(self):
+        """Copy new books into the book folder? None: the user was not asked yet."""
+        on = self.meta.get("copy_books")
+        return on if isinstance(on, bool) else None
+
+    @property
+    def keep_originals(self):
+        """True: the user does not want to be asked about deleting the originals."""
+        return self.meta.get("keep_originals") is True
+
+    def set_option(self, **options):
+        """book_folder, copy_books, keep_originals."""
+        self._reload_meta()
+        self.meta.update(options)
+        self.save_meta()
+
+    def is_own(self, path):
+        """Is the file in the book folder?"""
+        if not self.book_folder:
+            return False
+        for real in (os.path.abspath, os.path.realpath):
+            root = os.path.normcase(real(self.book_folder)).rstrip(os.sep) + os.sep
+            if os.path.normcase(real(path)).startswith(root):
+                return True
+        return False
+
+    # ---------------------------------------------------------- restoring
+    @property
+    def restoring_dir(self):
+        return os.path.join(self.root, "restoring")
+
+    def finish_restore(self):
+        """Put the cards prepared by backup.Restore in place of the present ones.
+
+        If the program is stopped halfway, the next start goes on from the same point."""
+        staged = self.restoring_dir
+        ready = os.path.join(staged, "ready")
+        if not os.path.exists(ready):
+            return
+        for name in ("books", "removed"):
+            new, old = os.path.join(staged, name), os.path.join(self.root, name)
+            if os.path.isdir(new):
+                if os.path.isdir(old):
+                    config.replace(old, os.path.join(staged, "old-" + name))
+                config.replace(new, old)
+        if os.path.exists(os.path.join(staged, "library.json")):
+            config.replace(os.path.join(staged, "library.json"), self.meta_path)
+        os.remove(ready)
+        shutil.rmtree(staged, ignore_errors=True)
+
+    def reopen(self):
+        """Finish a restore and read everything again."""
+        self._drop_index()
+        self._removed, self.news = None, []
+        try:
+            self.finish_restore()
+        finally:
+            os.makedirs(self.books_dir, exist_ok=True)
+            os.makedirs(self.removed_dir, exist_ok=True)
+            self._load_meta()
+            self._open_index()
+            self.sync()
 
     @property
     def folders(self):
@@ -418,8 +495,12 @@ class Library:
     def _add_location(rec, sha, loc):
         for f in rec["files"]:
             if f["sha256"] == sha:
-                f["locations"] = [x for x in f["locations"]
-                                  if (x["path"], x["member"]) != (loc["path"], loc["member"])] + [loc]
+                same = [i for i, x in enumerate(f["locations"])
+                        if (x["path"], x["member"]) == (loc["path"], loc["member"])]
+                if same:
+                    f["locations"][same[0]] = loc       # the order stays: the library's own copy is the first
+                else:
+                    f["locations"].append(loc)
 
     def replace_contents(self, book_id, old_sha, info, sha, size, loc):
         """A new version of the file: the card and the notes move over to it."""
@@ -427,6 +508,9 @@ class Library:
             for f in rec["files"]:
                 if f["sha256"] == old_sha:
                     f.setdefault("previous", []).append(old_sha)
+                    own = [x["path"] for x in f["locations"] if x["path"] != loc["path"] and self.is_own(x["path"])]
+                    if own:                     # bookfolder.Copier removes them when the new version is copied
+                        f["old_copies"] = (f.get("old_copies") or []) + own
                     f.update(sha256=sha, size=size, type=info["format"], drm=info["drm"], locations=[loc])
             rec["meta"] = {k: info[k] for k in bookinfo.FIELDS + ("sort",)}
         return self.update(book_id, change)

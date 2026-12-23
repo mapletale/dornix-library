@@ -10,7 +10,8 @@ import sys
 import time
 import traceback
 
-from . import __version__, bookinfo, books, bridge, config, dlbook, library, notes, online, plugins, scan
+from . import (__version__, bookfolder, bookinfo, books, bridge, config, dlbook, keeping, library, notes, online,
+               plugins, scan)
 from .card import Card, STATUS_NAMES, stars
 from .cursor import BookNotes, COLOR_NAMES
 from .external import open_with_system
@@ -228,7 +229,9 @@ class App:
             self.lib.set_folder(f)
         if folders:
             self.scan([f for f in self.lib.folders if f["path"] in folders])
-        added = [self.add_path(f) for f in files]
+        found = []
+        added = [self.add_path(f, found) for f in files]
+        keeping.keep(self, found)
         if len(added) == 1 and added[0]:
             self.read(added[0])
 
@@ -607,10 +610,12 @@ class App:
         return [
             (_("&Library"), [
                 (_("&Scan folders"), "scan"), (_("&Folders..."), "folders"),
-                (_("&Add a book..."), "add"), None,
+                (_("&Add a book..."), "add"), (_("&Book folder..."), "book_folder"), None,
                 (_("&Virtual libraries..."), "virtual"), (_("&Tags of the library..."), "all_tags"),
                 (_("S&ources of facts..."), "sources"), (_("&Dictionaries..."), "dictionaries"), None,
-                (_("&Removed books..."), "removed"), None, (_("E&xit"), "quit"),
+                (_("&Removed books..."), "removed"), None,
+                (_("Bac&k up..."), "backup"), (_("R&estore from a backup..."), "restore"), None,
+                (_("E&xit"), "quit"),
             ]),
             (_("&Book"), [
                 (_("&Read"), "read"), (_("&Card..."), "card"), (_("Show co&ver"), "cover"), None,
@@ -901,8 +906,9 @@ class App:
                 self.set_query("")
                 self.reload(book_id)
 
-    def add_path(self, path):
-        """Add a file; return the id of its (last) book or None."""
+    def add_path(self, path, found=None):
+        """Add a file; return the id of its (last) book or None. found: a list that takes the ids of the books
+        to copy into the book folder; without it they are copied at once."""
         s = scan.Scanner(self.lib)
         self._busy(_("Adding..."))
         try:
@@ -918,6 +924,11 @@ class App:
             self.message(_("Added: %d") % (s.added + s.restored))
         elif s.known:
             self.message(_("This book is already in the library"))
+        ids = list(dict.fromkeys(s.books + ([s.last_id] if s.last_id else [])))
+        if found is None:
+            keeping.keep(self, ids)
+        else:
+            found += ids
         return s.last_id
 
     def cmd_scan(self):
@@ -986,6 +997,16 @@ class App:
         self.ui.message(_("Scanning"), "\n".join(lines))
         if s.problems:
             self._show_problems(s)
+        keeping.keep(self, s.books)
+
+    def cmd_book_folder(self):
+        keeping.book_folder(self)
+
+    def cmd_backup(self):
+        keeping.back_up(self)
+
+    def cmd_restore(self):
+        keeping.restore(self)
 
     def _draw_progress(self, s, path):
         ui, p = self.ui, self.pal
@@ -1158,7 +1179,8 @@ class App:
             rec = self.lib.get(book_id)
             if n % 10 == 0:
                 self._busy(_("Reading: %d of %d") % (n + 1, len(ids)))
-            for f, loc in library.locations(rec) if rec else []:
+            # calibre may have written new facts next to the original, so the library's own copy is the last
+            for f, loc in sorted(library.locations(rec), key=lambda x: self.lib.is_own(x[1]["path"])) if rec else []:
                 if not os.path.exists(loc["path"]):
                     continue
                 try:
@@ -1387,6 +1409,7 @@ class App:
             loc = library.location(path, member, st.st_size, st.st_mtime_ns)
             self.lib.add(None, library.sha256(data), len(data), loc)
             self.message(_("The file is found"))
+            keeping.keep(self, [book_id])
         elif len(found) != 1 or self.lib.find_sha(library.sha256(found[0][2])):
             self.ui.message(_("Where is the file"), _("This is the file of another book."), error=True)
         elif self.ui.confirm(_("Where is the file"), _(
@@ -1432,12 +1455,17 @@ class App:
                 self.message(_("This book is already in the library"))
 
     def cmd_delete_file(self):
-        """The only command that touches a book file, one book at a time."""
+        """Delete every file of one book, the library's own copy too."""
         rec = self.row and self.lib.get(self.row.id)
         if not rec:
             return
         title = _("Delete the file from disk")
-        paths = sorted({loc["path"] for _f, loc in library.locations(rec) if os.path.exists(loc["path"])})
+        found = [(f, loc) for f, loc in library.locations(rec) if os.path.exists(loc["path"])]
+        shared = {loc["path"] for _f, loc in found if loc["member"] and sum(1 for _x in scan.open_file(loc["path"])) > 1}
+        paths = sorted({loc["path"] for _f, loc in found} - shared)
+        if not paths and shared:
+            self.ui.message(title, _("The book is inside an archive with other books:\n%s") % min(shared), error=True)
+            return
         if not paths:
             self.ui.message(title, _("The file is already missing."))
             return
@@ -1446,16 +1474,11 @@ class App:
                 self.ui.message(title, _("The file has changed and may hold another book now. Scan the folder first:\n%s")
                                 % loc["path"], error=True)
                 return
-            if loc["member"] and loc["path"] in paths:
-                if sum(1 for _x in scan.open_file(loc["path"])) > 1:
-                    self.ui.message(title, _("The book is inside an archive with other books:\n%s") % loc["path"],
-                                    error=True)
-                    return
         if not self.ui.confirm(title, _("%s\n\n%s\n\nThe file will be deleted for good. Delete it?") % (
                 library.value(rec, "title"), "\n".join(paths)), default=1, cancel=False):
             return
         for p in paths:
-            os.remove(p)
+            bookfolder.discard(p) if self.lib.is_own(p) else os.remove(p)
         self.lib.remove(rec["id"])
         self.reload()
         self.message(_("The file is deleted"))
@@ -1535,6 +1558,15 @@ class App:
             self.browser.load(self.base)
             config.save_config(self.cfg)
 
+    def apply_settings(self, new):
+        """Settings from a backup."""
+        self.cfg.update(new)
+        config.save_config(self.cfg)
+        set_language(self.cfg["language"])
+        self.pal.apply(self.cfg["theme"], self.cfg["bold"])
+        self._setup_mouse()
+        self.menus = self._build_menus()
+
     def cmd_help(self):
         self.ui.view_text(_("Keys and commands"), help_text(get_language()))
 
@@ -1542,6 +1574,8 @@ class App:
         lines = ["Dornix Library (dorli) %s" % __version__, "",
                  _("Books: %d") % len(self.all), "",
                  _("Library: %s") % self.lib.root, _("Settings: %s") % config.config_dir()]
+        if self.lib.book_folder:
+            lines.append(_("Book folder: %s") % self.lib.book_folder)
         if self.lib.broken:
             lines += ["", _("Card files that cannot be read (they are left as they are):")]
             lines += ["  " + n for n in self.lib.broken]

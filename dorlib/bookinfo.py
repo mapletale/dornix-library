@@ -380,13 +380,17 @@ def _epub_cover(data):
         return _image(z.read(posixpath.normpath(posixpath.join(base, unquote(best[1])))))
 
 
-def sidecar(path, info):
-    """Take the facts from "<book>.opf" or, in a calibre library, from metadata.opf in the same
-    folder. They win over what the book itself says; subjects become tags."""
+def sidecar_path(path):
+    """The file with facts next to a book: "<book>.opf" or, in a calibre library, metadata.opf. Or None."""
     base = os.path.splitext(path)[0]
     own = base[:-4] if base.lower().endswith(".fb2") else base
-    found = next((p for p in (own + ".opf", os.path.join(os.path.dirname(path), "metadata.opf"))
-                  if os.path.isfile(p)), None)
+    return next((p for p in (own + ".opf", os.path.join(os.path.dirname(path), "metadata.opf"))
+                 if os.path.isfile(p)), None)
+
+
+def sidecar(path, info):
+    """Take the facts from sidecar_path(). They win over what the book itself says; subjects become tags."""
+    found = sidecar_path(path)
     if not found:
         return info
     more = empty()
