@@ -27,6 +27,82 @@ def N_(s):
 
 
 RU = {
+    ' Esc back  Enter edit  ^P ask AI  ^V answer  F7 online  F3 read  F5 cover  Del as in the file   * edited by you':
+        ' Esc назад  Enter изменить  ^P спросить ИИ  ^V ответ  F7 в сети  F3 читать  F5 обложка  Del как в файле   * изменено вами',
+    ' Esc back  Enter edit in all the books  ^P ask AI  ^V answer  F7 online  Del as in the file   * edited by you':
+        ' Esc назад  Enter изменить во всех книгах  ^P спросить ИИ  ^V ответ  F7 в сети  Del как в файле   * изменено вами',
+    '1. Paste it into any AI chat.': '1. Вставьте его в любой чат с ИИ.',
+    '2. Copy the whole answer.': '2. Скопируйте ответ целиком.',
+    '3. Come back and press Ctrl+V, here or later in the list of books.':
+        '3. Вернитесь и нажмите Ctrl+V здесь или позже в списке книг.',
+    'AI opinion': 'Мнение ИИ',
+    'About the book': 'О книге',
+    'Age': 'Возраст',
+    'Ask an A&I: copy the request': 'С&просить ИИ: скопировать запрос',
+    'Ask an AI about the book': 'Спросить ИИ о книге',
+    'Assessment: %s': 'Отзыв: %s',
+    'Copy the whole answer of the AI and press Ctrl+V here.': 'Скопируйте ответ ИИ целиком и нажмите здесь Ctrl+V.',
+    'Ctrl+V - take the answer   Esc - back': 'Ctrl+V - взять ответ   Esc - назад',
+    'Ctrl+V - take the answer   F2 - save the request   Esc - later':
+        'Ctrl+V - взять ответ   F2 - сохранить запрос   Esc - позже',
+    'Enter - choose what to save, Esc - do not save': 'Enter - выбрать, что сохранить, Esc - не сохранять',
+    'Enter - copy a request for an AI chat': 'Enter - скопировать запрос для чата с ИИ',
+    'Esc - back': 'Esc - назад',
+    'First published: %s': 'Первое издание: %s',
+    'Genres: %s': 'Жанры: %s',
+    'How well known it is': 'Насколько известна',
+    'In short': 'Коротко',
+    'One request can hold up to %d books: with more, the answers get poor. Mark fewer books.':
+        'В одном запросе может быть до %d книг: если больше, ответы получаются слабыми. Отметьте меньше книг.',
+    'Original title: %s': 'Название в оригинале: %s',
+    'Remove the opinion of the AI from the card?': 'Убрать мнение ИИ из карточки?',
+    'Score of the AI': 'Оценка ИИ',
+    'Score: %d of 10': 'Оценка: %d из 10',
+    'Series: %s': 'Серия: %s',
+    'Strong points': 'Сильные стороны',
+    'Tag': 'Тег',
+    'Tags: %s': 'Теги: %s',
+    'Take the &answer of the AI...': '&Вставить ответ ИИ...',
+    'The AI %s.': 'ИИ %s.',
+    'The AI calls this book: %s': 'ИИ называет эту книгу так: %s',
+    'The AI has not said anything about this book.': 'ИИ ничего не сказал об этой книге.',
+    'The answer is about the book:\n%s\n\nSelect its line in the list and paste the answer again.':
+        'Ответ о книге:\n%s\n\nВыберите её в списке и вставьте ответ ещё раз.',
+    'The answer is about the book:\n%s\n\nThe selected book is:\n%s\n\nIs it the same book?':
+        'Ответ о книге:\n%s\n\nВыбрана книга:\n%s\n\nЭто одна и та же книга?',
+    'The answer of the AI': 'Ответ ИИ',
+    'The answer was about another book. It is saved in its card.':
+        'Ответ был о другой книге. Он сохранён в её карточке.',
+    'The clipboard is empty or cannot be read here. Paste with the keys of your terminal, usually Ctrl+Shift+V or Cmd+V.':
+        'Буфер обмена пуст или недоступен. Вставьте клавишами вашего терминала, обычно Ctrl+Shift+V или Cmd+V.',
+    'The clipboard is not available here. F2 saves the request to a file: copy it from there.':
+        'Буфер обмена здесь недоступен. F2 сохранит запрос в файл: скопируйте его оттуда.',
+    'The end of the answer is missing. Here is what has arrived.': 'У ответа нет конца. Показано то, что пришло.',
+    'The request is copied.': 'Запрос скопирован.',
+    'There is no assessment in this text. Copy the whole answer of the AI, from the first { to the last }.':
+        'В этом тексте нет отзыва о книге. Скопируйте ответ ИИ целиком, от первой { до последней }.',
+    'This is the opinion of an AI, it can be wrong.': 'Это мнение ИИ, он может ошибаться.',
+    'This is the request itself. Paste it into an AI chat first, then copy its answer.':
+        'Это сам запрос. Сначала вставьте его в чат с ИИ, а потом скопируйте ответ.',
+    'Weak points': 'Слабые стороны',
+    'What it is about': 'О чём она',
+    'What to read next': 'Что почитать ещё',
+    'Who had better skip it': 'Кому не стоит читать',
+    'Who will like it': 'Кому понравится',
+    'age %d+': 'возраст %d+',
+    'does not know the book: this is a guess': 'не знает эту книгу: это догадка',
+    'easy to read': 'читается легко',
+    'famous': 'знаменитая',
+    'hard to read': 'читается трудно',
+    'known to fans of the genre': 'известна любителям жанра',
+    'knows a little about the book': 'мало знает об этой книге',
+    'knows the book well': 'хорошо знает эту книгу',
+    'little known': 'малоизвестная',
+    'of medium difficulty': 'средней сложности',
+    'request to an AI': 'запрос к ИИ',
+    'well known': 'известная',
+    'world classic': 'мировая классика',
+    'yes': 'есть',
     'no answer': 'нет ответа',
     'The annotation did not arrive: %s': 'Аннотация не пришла: %s',
     '%s is opened in another program':
@@ -153,10 +229,6 @@ RU = {
     'Sort by': 'Сортировать по',
     '  (without text files)': '  (без текстовых файлов)',
     ' %d of %d ': ' %d из %d ',
-    ' Enter edit  Del as in the file  F3 read  F5 cover  F7 online  Esc back   * edited by you':
-        ' Enter изменить  Del как в файле  F3 читать  F5 обложка  F7 в сети  Esc назад   * изменено вами',
-    ' Enter edit in all the books  Del as in the file  F7 online  Esc back   * edited by you':
-        ' Enter изменить во всех книгах  Del как в файле  F7 в сети  Esc назад   * изменено вами',
     ' Marked: %d ': ' Отмечено: %d ',
     ' Page %s of %d  %d%% ': ' Страница %s из %d  %d%% ',
     '%d of %d, new books: %d': '%d из %d, новых книг: %d',
@@ -545,6 +617,84 @@ RU = {
 }
 
 FR = {
+    ' Esc back  Enter edit  ^P ask AI  ^V answer  F7 online  F3 read  F5 cover  Del as in the file   * edited by you':
+        " Échap retour  Entrée modifier  ^P demander à l'IA  ^V réponse  F7 en ligne  F3 lire  F5 couverture  Suppr comme dans le fichier   * modifié par vous",
+    ' Esc back  Enter edit in all the books  ^P ask AI  ^V answer  F7 online  Del as in the file   * edited by you':
+        " Échap retour  Entrée modifier dans tous les livres  ^P demander à l'IA  ^V réponse  F7 en ligne  Suppr comme dans le fichier   * modifié par vous",
+    '1. Paste it into any AI chat.': "1. Collez-la dans n'importe quel chat d'IA.",
+    '2. Copy the whole answer.': '2. Copiez toute la réponse.',
+    '3. Come back and press Ctrl+V, here or later in the list of books.':
+        '3. Revenez et appuyez sur Ctrl+V, ici ou plus tard dans la liste.',
+    'AI opinion': "Avis de l'IA",
+    'About the book': 'À propos du livre',
+    'Age': 'Âge',
+    'Ask an A&I: copy the request': '&Demander à une IA : copier la demande',
+    'Ask an AI about the book': 'Demander à une IA',
+    'Assessment: %s': 'Avis : %s',
+    'Copy the whole answer of the AI and press Ctrl+V here.':
+        "Copiez toute la réponse de l'IA et appuyez ici sur Ctrl+V.",
+    'Ctrl+V - take the answer   Esc - back': 'Ctrl+V : prendre la réponse   Échap : retour',
+    'Ctrl+V - take the answer   F2 - save the request   Esc - later':
+        'Ctrl+V : prendre la réponse   F2 : enregistrer   Échap : plus tard',
+    'Enter - choose what to save, Esc - do not save': 'Entrée : choisir quoi garder, Échap : ne rien garder',
+    'Enter - copy a request for an AI chat': "Entrée : copier une demande pour un chat d'IA",
+    'Esc - back': 'Échap : retour',
+    'First published: %s': 'Première parution : %s',
+    'Genres: %s': 'Genres : %s',
+    'How well known it is': 'Sa notoriété',
+    'In short': 'En bref',
+    'One request can hold up to %d books: with more, the answers get poor. Mark fewer books.':
+        'Une demande contient au plus %d livres : au-delà, les réponses sont pauvres. Marquez moins de livres.',
+    'Original title: %s': 'Titre original : %s',
+    'Remove the opinion of the AI from the card?': "Retirer l'avis de l'IA de la fiche ?",
+    'Score of the AI': "Note de l'IA",
+    'Score: %d of 10': 'Note : %d sur 10',
+    'Series: %s': 'Série : %s',
+    'Strong points': 'Points forts',
+    'Tag': 'Étiquette',
+    'Tags: %s': 'Étiquettes : %s',
+    'Take the &answer of the AI...': "&Prendre la réponse de l'IA...",
+    'The AI %s.': "L'IA %s.",
+    'The AI calls this book: %s': "L'IA appelle ce livre : %s",
+    'The AI has not said anything about this book.': "L'IA n'a rien dit de ce livre.",
+    'The answer is about the book:\n%s\n\nSelect its line in the list and paste the answer again.':
+        'La réponse parle du livre :\n%s\n\nChoisissez-le dans la liste et collez à nouveau la réponse.',
+    'The answer is about the book:\n%s\n\nThe selected book is:\n%s\n\nIs it the same book?':
+        'La réponse parle du livre :\n%s\n\nLe livre choisi est :\n%s\n\nEst-ce le même livre ?',
+    'The answer of the AI': "La réponse de l'IA",
+    'The answer was about another book. It is saved in its card.':
+        "La réponse parlait d'un autre livre. Elle est enregistrée dans sa fiche.",
+    'The clipboard is empty or cannot be read here. Paste with the keys of your terminal, usually Ctrl+Shift+V or Cmd+V.':
+        'Le presse-papiers est vide ou illisible ici. Collez avec les touches de votre terminal, souvent Ctrl+Maj+V ou Cmd+V.',
+    'The clipboard is not available here. F2 saves the request to a file: copy it from there.':
+        'Le presse-papiers est indisponible ici. F2 enregistre la demande dans un fichier : copiez-la de là.',
+    'The end of the answer is missing. Here is what has arrived.':
+        'La fin de la réponse manque. Voici ce qui est arrivé.',
+    'The request is copied.': 'La demande est copiée.',
+    'There is no assessment in this text. Copy the whole answer of the AI, from the first { to the last }.':
+        "Ce texte ne contient pas d'avis. Copiez toute la réponse de l'IA, de la première { à la dernière }.",
+    'This is the opinion of an AI, it can be wrong.': "C'est l'avis d'une IA, elle peut se tromper.",
+    'This is the request itself. Paste it into an AI chat first, then copy its answer.':
+        "C'est la demande elle-même. Collez-la d'abord dans un chat d'IA, puis copiez la réponse.",
+    'Weak points': 'Points faibles',
+    'What it is about': 'De quoi il parle',
+    'What to read next': 'Que lire ensuite',
+    'Who had better skip it': 'Qui devrait passer son chemin',
+    'Who will like it': 'À qui il plaira',
+    'age %d+': 'dès %d ans',
+    'does not know the book: this is a guess': 'ne connaît pas ce livre : ce sont des suppositions',
+    'easy to read': 'facile à lire',
+    'famous': 'célèbre',
+    'hard to read': 'difficile à lire',
+    'known to fans of the genre': 'connu des amateurs du genre',
+    'knows a little about the book': 'connaît un peu ce livre',
+    'knows the book well': 'connaît bien ce livre',
+    'little known': 'peu connu',
+    'of medium difficulty': 'de difficulté moyenne',
+    'request to an AI': 'demande à une IA',
+    'well known': 'bien connu',
+    'world classic': 'classique mondial',
+    'yes': 'oui',
     'no answer': 'pas de réponse',
     'The annotation did not arrive: %s': "L'annotation n'est pas arrivée : %s",
     '%s is opened in another program':
@@ -671,10 +821,6 @@ FR = {
     'Sort by': 'Trier par',
     '  (without text files)': '  (sans les fichiers texte)',
     ' %d of %d ': ' %d sur %d ',
-    ' Enter edit  Del as in the file  F3 read  F5 cover  F7 online  Esc back   * edited by you':
-        ' Entrée modifier  Suppr comme dans le fichier  F3 lire  F5 couverture  F7 en ligne  Échap retour   * modifié par vous',
-    ' Enter edit in all the books  Del as in the file  F7 online  Esc back   * edited by you':
-        ' Entrée modifier dans tous les livres  Suppr comme dans le fichier  F7 en ligne  Échap retour   * modifié par vous',
     ' Marked: %d ': ' Marqués : %d ',
     ' Page %s of %d  %d%% ': ' Page %s sur %d  %d%% ',
     '%d of %d, new books: %d': '%d sur %d, nouveaux livres : %d',

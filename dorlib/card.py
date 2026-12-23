@@ -2,7 +2,7 @@
 
 import os
 
-from . import library
+from . import ai, aidialogs, library
 from .i18n import _, N_
 from .textutil import display_width, to_latin
 from .ui import _BUTTON5, _human, clip_left, wrap_ranges
@@ -14,7 +14,7 @@ FIELDS = [
     ("title", N_("Title")), ("authors", N_("Authors")), ("series", N_("Series")),
     ("number", N_("No. in series")), ("year", N_("Year")), ("lang", N_("Language")),
     ("publisher", N_("Publisher")), ("isbn", N_("ISBN")), ("genres", N_("Genres")),
-    ("status", N_("Status")), ("rating", N_("Rating")), ("tags", N_("Tags")),
+    ("status", N_("Status")), ("rating", N_("Rating")), ("ai", N_("AI opinion")), ("tags", N_("Tags")),
     ("note", N_("Comment on the book")), ("annotation", N_("Annotation")),
 ]
 LISTS = ("authors", "genres", "tags")
@@ -26,6 +26,8 @@ def stars(n):
 
 
 def shown(rec, field):
+    if field == "ai":
+        return ai.short(ai.of_record(rec))
     v = library.value(rec, field)
     if field in LISTS:
         return "; ".join(v)
@@ -85,8 +87,6 @@ class Card:
                     self.sel = 0
                 elif k in ("End", "PgDn"):
                     self.sel = last
-                elif k == "Enter":
-                    self.edit()
                 elif k == "Del":
                     self.revert()
                 elif k in ("F3", "r") and len(self.recs) == 1:
@@ -96,6 +96,16 @@ class Card:
                 elif k in ("F7", "C-d"):
                     self.app.find_online(self.ids)
                     self.load()
+                elif k == "C-p" or k == "Enter" and self._no_opinion():
+                    self._ai(aidialogs.Asker(self.app, self.ids).ask())
+                elif k == "Enter" and FIELDS[self.sel][0] == "ai":
+                    aidialogs.show(self.app, self.recs[0])
+                elif k == "C-v":
+                    self._ai(aidialogs.Asker(self.app, self.ids).answer())
+                elif isinstance(k, tuple) and k[0] == "Paste" and ai.looks_like_answer(k[1]):
+                    self._ai(aidialogs.Asker(self.app, self.ids).answer(k[1]))
+                elif k == "Enter":
+                    self.edit()
                 elif k == "F1":
                     self.app.cmd_help()
                 elif k == "Mouse":
@@ -108,6 +118,15 @@ class Card:
         """(value as text, is it the same in all the books)."""
         vals = {shown(r, field) for r in self.recs}
         return (vals.pop(), True) if len(vals) == 1 else ("", False)
+
+    def _ai(self, changed):
+        self.load()
+        self.app.reload()
+        if [i for i in changed if i not in self.ids]:   # the answer was about another book
+            self.ui.message(_("AI opinion"), _("The answer was about another book. It is saved in its card."))
+
+    def _no_opinion(self):
+        return FIELDS[self.sel][0] == "ai" and not (len(self.recs) == 1 and ai.of_record(self.recs[0]))
 
     def edit(self):
         field, label = FIELDS[self.sel]
@@ -135,6 +154,11 @@ class Card:
     def revert(self):
         """Back to what the book file says."""
         field = FIELDS[self.sel][0]
+        if field == "ai":
+            if any(map(ai.of_record, self.recs)) and self.ui.confirm(
+                    _("AI opinion"), _("Remove the opinion of the AI from the card?"), default=1, cancel=False):
+                self._change(lambda rec: rec.pop("assessment", None))
+            return
         if any(field in r["edits"] for r in self.recs):
             self._change(lambda rec: rec["edits"].pop(field, None))
 
@@ -186,6 +210,8 @@ class Card:
             ui.put(y, 3, _(label), attr if act else p["syn_key"], lw)
             if not same:
                 ui.put(y, 4 + lw, _("<different>"), attr if act else p["syn_com"], W - lw - 5)
+            elif field == "ai" and not text:
+                ui.put(y, 4 + lw, _("Enter - copy a request for an AI chat"), attr if act else p["syn_com"], W - lw - 5)
             else:
                 ui.put(y, 4 + lw, " ".join(text.split("\n")), attr, W - lw - 5)
             y += 1
@@ -207,9 +233,9 @@ class Card:
             ui.put(y, 4 + lw, clip_left(info, W - lw - 5), p["syn_com"], W - lw - 5)
             y += 1
         ui.fill(H - 1, 0, W, p["status"])
-        hint = _(" Enter edit  Del as in the file  F3 read  F5 cover  F7 online  Esc back   * edited by you")
+        hint = _(" Esc back  Enter edit  ^P ask AI  ^V answer  F7 online  F3 read  F5 cover  Del as in the file   * edited by you")
         if len(self.recs) > 1:
-            hint = _(" Enter edit in all the books  Del as in the file  F7 online  Esc back   * edited by you")
+            hint = _(" Esc back  Enter edit in all the books  ^P ask AI  ^V answer  F7 online  Del as in the file   * edited by you")
         ui.put(H - 1, 0, hint, p["status"], W)
 
     def _mouse(self):
@@ -225,5 +251,5 @@ class Card:
         elif bs & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED) and 1 <= my <= self.shown_rows:
             i = self.top + my - 1
             if i == self.sel:
-                self.edit()
+                self.app.keys.pending.append("Enter")
             self.sel = i

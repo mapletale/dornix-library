@@ -34,19 +34,20 @@ ALT_X = "\x1bx"
 
 class Term:
     def __init__(self, tmp_path, args, rows=24, cols=80, lang="en", term="xterm-256color", cfg=None,
-                 script=None, debug="1"):
+                 script=None, debug="1", env=None):
         self.rows, self.cols = rows, cols
         cfgdir = tmp_path / "cfg" / "dorlib"
         cfgdir.mkdir(parents=True, exist_ok=True)
         conf = {"language": lang, "mouse": True}
         conf.update(cfg or {})
         (cfgdir / "config.json").write_text(json.dumps(conf), encoding="utf-8")
-        env = dict(os.environ, TERM=term, LANG="C.UTF-8", LC_ALL="C.UTF-8",
+        more, env = env or {}, dict(os.environ, TERM=term, LANG="C.UTF-8", LC_ALL="C.UTF-8",
                    XDG_CONFIG_HOME=str(tmp_path / "cfg"), XDG_STATE_HOME=str(tmp_path / "state"),
                    XDG_DATA_HOME=str(tmp_path / "data"), XDG_CACHE_HOME=str(tmp_path / "cache"), PYTHONPATH=ROOT, DORLIB_DEBUG=debug,
                    ESCDELAY="25", COLUMNS="80", LINES="24")      # wrong on purpose
         env.pop("WAYLAND_DISPLAY", None)
         env.pop("DISPLAY", None)
+        env.update(more)
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             os.chdir(str(tmp_path))
@@ -270,7 +271,7 @@ def test_marked_books_drm_remove_restore(term, tmp_path, books_dir):
     t.keys(ENTER, ESC, "\x01", F4)
     t.wait_for("Card: 4 books")
     t.wait_for("<different>")
-    t.keys(*[DOWN] * 11, ENTER, "a; b", ENTER)
+    t.keys(*[DOWN] * 12, ENTER, "a; b", ENTER)
     t.wait_for("a; b")
     t.keys(ESC, ESC)
     assert all(r["tags"] == ["a", "b"] for r in cards(tmp_path).values())
@@ -417,6 +418,105 @@ def test_find_facts_online(term, tmp_path, books_dir):
     t.keys(ESC, "locked", "\x04")
     t.wait_for("Nothing was found")
     t.keys(ESC, ESC)
+    t.quit()
+
+
+ANSWER = """Here is my assessment:
+```json
+{"id": "%s", "title": "The Tale", "author": "A. Author", "knowledge": "good", "score": 8,
+ "verdict": "A "small" classic.\x1b[31m", "fame": 4, "age": 12, "first_published": 1950, "genres": ["fantasy"],
+ "similar": [{"title": "Another Tale", "author": "B. Writer", "why": "the same mood"}],
+ "tags": ["dragons", "Winter"],}
+```
+Shall I look at another book?"""
+
+
+def paste(text):
+    return "\x1b[200~" + text + "\x1b[201~"
+
+
+def clipboard_env(tmp_path):
+    """Programs that work with a file instead of the clipboard."""
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    clip = tmp_path / "clip"
+    for names, what in ((("pbcopy", "wl-copy"), "cat > '%s'"), (("pbpaste", "wl-paste"), "cat '%s'")):
+        for name in names:
+            (folder / name).write_text("#!/bin/sh\n" + what % clip + "\n")
+            (folder / name).chmod(0o755)
+    return clip, {"PATH": "%s%s%s" % (folder, os.pathsep, os.environ["PATH"]), "WAYLAND_DISPLAY": "x"}
+
+
+def test_ask_an_ai_through_the_clipboard(term, tmp_path, books_dir):
+    from dorlib import ai
+    clip, env = clipboard_env(tmp_path)
+    t = start_scanned(term, books_dir, env=env)
+    t.keys('"the tale')
+    t.wait_for("1 of 1")
+    t.keys("\x10")                                        # Ctrl+P
+    t.wait_for("The request is copied")
+    request = clip.read_text(encoding="utf-8")
+    code = ai.ref(records(tmp_path)["The Tale"]["id"])
+    assert '"id": "%s"' % code in request and "The Tale" in request and str(tmp_path) not in request
+    t.keys("\x16")                                        # too early: the request is still there
+    t.wait_for("This is the request itself")
+    t.keys(ESC, ESC)
+    t.wait_for("of 4")
+    clip.write_text(ANSWER % code, encoding="utf-8")
+    t.keys(HOME, "\x16")                                  # later and on another line: the code finds the book
+    t.wait_for("Score: 8 of 10, famous, age 12+")
+    t.wait_for('A "small" classic.')
+    t.keys(ENTER)
+    t.wait_for("Save the marked fields")
+    text = t.text()
+    assert "Assessment: 8/10, famous, 12+" in text and "Tag: dragons" in text and "Tag: winter" in text
+    assert "Year" not in text.split("Save the marked fields")[1]        # the file knows the year
+    t.keys(DOWN, DOWN, ENTER)                             # not this tag
+    t.keys(HOME, ENTER)
+    t.wait_for("Changed cards: 1")
+    rec = records(tmp_path)["The Tale"]
+    assert rec["assessment"]["score"] == 8 and rec["rating"] == 0 and rec["tags"] == ["winter"]
+    assert "\x1b" not in rec["assessment"]["verdict"]
+    t.keys("ai:>=8 age:<=12")
+    t.wait_for("1 of 1")
+    t.keys(F4)
+    t.wait_for("8/10, famous, 12+")
+    t.keys(*[DOWN] * 11, ENTER)
+    t.wait_for("Another Tale - B. Writer: the same mood")
+    t.keys(ESC, DEL)
+    t.wait_for("Remove the opinion")
+    t.keys("y")
+    t.wait_for("Enter - copy a request")
+    assert "assessment" not in records(tmp_path)["The Tale"]
+    t.keys(ESC, ESC)
+    t.quit()
+
+
+def test_the_answer_of_an_ai_is_pasted_by_the_terminal(term, tmp_path, books_dir):
+    t = start_scanned(term, books_dir, env={"PATH": ""})
+    t.keys('"the tale', "\x10")
+    t.wait_for("Ask an AI about the book")
+    t.keys("\x16")
+    t.wait_for("cannot be read here")
+    t.keys(paste("no json"))
+    t.wait_for("There is no assessment")
+    t.keys(paste((ANSWER % "lost").replace("The Tale", "Quite Different")))      # another book?
+    t.wait_for("Is it the same")
+    t.keys(ENTER)                                         # No is the default
+    t.wait_for("1 of 1")
+    assert "assessment" not in records(tmp_path)["The Tale"]
+    t.keys(paste(ANSWER % "lost"))                        # into the list, not into its filter
+    t.wait_for("Score: 8 of 10")
+    t.keys(ESC)
+    t.wait_for('Filter: "the tale')
+    t.keys(F4, paste(ANSWER % "lost"))
+    t.wait_for("Score: 8 of 10")
+    t.keys(ENTER, ENTER)
+    t.wait_for("8/10, famous, 12+")
+    assert records(tmp_path)["The Tale"]["tags"] == ["dragons", "winter"]
+    t.keys(ESC, ESC, paste("solaris"))                    # an ordinary paste is still a filter
+    t.wait_for("Filter: solaris")
+    t.keys(ESC)
     t.quit()
 
 

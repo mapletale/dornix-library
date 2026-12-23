@@ -7,7 +7,7 @@ user does by hand. All of this may only be used in the main thread, not in the f
 import copy
 import threading
 
-from . import bookinfo, books, library, notes, scan
+from . import ai, bookinfo, books, library, notes, scan
 from .i18n import _
 from .plugins import PluginError, log_path
 from .ui import _wrap, state_text
@@ -27,6 +27,7 @@ def card(rec):
     out.update(id=rec["id"], tags=list(rec.get("tags") or []), rating=rec.get("rating") or 0,
                status=rec.get("status", "new"), note=rec.get("note") or "", percent=library.percent(rec),
                added=rec.get("added", ""), opened=rec.get("opened") or "",
+               assessment=copy.deepcopy(ai.of_record(rec)),
                formats=[f.get("type", "") for f in rec["files"]],
                files=[loc["path"] for _f, loc in library.locations(rec)])
     return out
@@ -152,7 +153,7 @@ class WindowsBridge:
     def save_as(self, title, name):
         """Ask where to save a file. The path, or None."""
         _main_thread()
-        return self._app._ask_path(str(title), str(name))
+        return self._app.ask_path(str(title), str(name))
 
     def open_file(self, title, extensions=()):
         """Ask for a file. The path, or None."""
