@@ -6,20 +6,24 @@
     <data>/backups/            copies made before the data format is upgraded and before a restore
     <data>/restoring/          a backup that is being put in place, see finish_restore()
     <data>/index.sqlite        list and search; can be deleted and is built again
+    <data>/open.lock           held by the running program, see only_copy()
 
 A book is recognized by the SHA-256 of its contents, never by its path.
 The module does not depend on curses and never writes to a book file. The library's own copies of
 books are made by bookfolder.py.
 """
 
+import errno
 import hashlib
 import json
 import os
 import re
 import shutil
 import sqlite3
+import sys
 import time
 from collections import Counter, namedtuple
+from contextlib import contextmanager
 from functools import lru_cache
 from operator import attrgetter
 
@@ -73,6 +77,34 @@ class WriteError(LibraryError):
 def is_busy(e):
     """Is it another copy of the program that is writing right now, and not a damaged index?"""
     return isinstance(e, sqlite3.OperationalError) and ("locked" in str(e) or "busy" in str(e))
+
+
+OPEN = N_("the library is already open in another window; close the program there first")
+
+
+def only_copy(root=None):
+    """Take the library for this running program. Raises LibraryError if another one has it. The system gives it free
+    when the program ends in any way, so nothing is left to clean up. Return the open file: it has to be kept."""
+    root = root or config.data_dir()
+    try:
+        os.makedirs(root, exist_ok=True)
+        f = open(os.path.join(root, "open.lock"), "ab+")
+    except OSError:
+        return None             # Library() tells what is wrong with the folder
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as e:
+        if e.errno in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+            f.close()
+            raise LibraryError(OPEN)
+        # a network disk without locks: Library.alone() still keeps the copies apart
+    return f
 
 
 def now():
@@ -240,7 +272,7 @@ class Library:
         self.index_path = os.path.join(self.root, "index.sqlite")
         self.meta_path = os.path.join(self.root, "library.json")
         self.news = []              # [(event, argument)] for the plugins, see App.tell_plugins()
-        self._removed = None        # (time of the folder, {sha256: id}), see _take_removed()
+        self._removed = None        # (time of the folder, {sha256: id}), see _find_removed()
         self.broken = []            # names of card files that cannot be read
         self.db = None
         self._rows, self._dirty, self._version = None, set(), None      # see rows()
@@ -268,6 +300,18 @@ class Library:
     def commit(self):
         self.db.commit()
         self._committed = time.monotonic()
+
+    @contextmanager
+    def alone(self, commit=True):
+        """Another running copy of the program cannot write from here on: what it saves between our reading of a card
+        and our saving of it would be lost. Without commit the caller commits later."""
+        if not self.db.in_transaction:
+            self.db.execute("BEGIN IMMEDIATE")
+        try:
+            yield
+        finally:
+            if commit:
+                self.commit()
 
     def close(self):
         if self.db is not None:
@@ -338,6 +382,9 @@ class Library:
         """Copy the cards (not the books) into one ZIP archive. Return its path."""
         base = os.path.join(self.root, "backups", "%s-%s" % (time.strftime("%Y%m%d-%H%M%S"), label))
         os.makedirs(os.path.dirname(base), exist_ok=True)
+        first, n = base, 2
+        while os.path.exists(base + ".tmp") or os.path.exists(base + ".zip"):
+            base, n = "%s-%d" % (first, n), n + 1
         tmp = base + ".tmp"
         os.makedirs(tmp)
         try:
@@ -368,9 +415,10 @@ class Library:
 
     def set_option(self, **options):
         """book_folder, copy_books, keep_originals."""
-        self._reload_meta()
-        self.meta.update(options)
-        self.save_meta()
+        with self.alone():
+            self._reload_meta()
+            self.meta.update(options)
+            self.save_meta()
 
     def is_own(self, path):
         """Is the file in the book folder?"""
@@ -382,36 +430,69 @@ class Library:
                 return True
         return False
 
+    def disconnected(self):
+        """Books were copied into the book folder, but now it is not there or empty: its disk is not connected. A new
+        folder in its place would hide the trouble and spread the books over two disks."""
+        try:
+            if not self.book_folder or os.listdir(self.book_folder):
+                return False
+        except OSError:
+            pass
+        return any(self.is_own(dec(p)) for p, in self.db.execute("SELECT path FROM locations"))
+
     # ---------------------------------------------------------- restoring
     @property
     def restoring_dir(self):
         return os.path.join(self.root, "restoring")
 
-    def finish_restore(self):
+    def finish_restore(self, or_undo=False):
         """Put the cards prepared by backup.Restore in place of the present ones.
 
-        If the program is stopped halfway, the next start goes on from the same point."""
+        If the program is stopped halfway, the next start goes on from the same point. After an error (on Windows
+        another program may hold a file) everything is moved back; or_undo: and the restoring is given up."""
         staged = self.restoring_dir
         ready = os.path.join(staged, "ready")
         if not os.path.exists(ready):
             return
-        for name in ("books", "removed"):
-            new, old = os.path.join(staged, name), os.path.join(self.root, name)
-            if os.path.isdir(new):
-                if os.path.isdir(old):
-                    config.replace(old, os.path.join(staged, "old-" + name))
-                config.replace(new, old)
-        if os.path.exists(os.path.join(staged, "library.json")):
-            config.replace(os.path.join(staged, "library.json"), self.meta_path)
+        moved = []
+
+        def move(a, b):
+            config.replace(a, b)
+            moved.append((a, b))
+        try:
+            for name in ("books", "removed"):
+                new, old = os.path.join(staged, name), os.path.join(self.root, name)
+                if os.path.isdir(new):
+                    if os.path.isdir(old):
+                        aside, n = os.path.join(staged, "old-" + name), 2
+                        while os.path.exists(aside):        # the program was stopped here before
+                            aside, n = os.path.join(staged, "old-%s-%d" % (name, n)), n + 1
+                        move(old, aside)
+                    move(new, old)
+            if os.path.exists(os.path.join(staged, "library.json")):
+                move(os.path.join(staged, "library.json"), self.meta_path)
+        except OSError:
+            for a, b in reversed(moved):
+                config.replace(b, a)
+            if or_undo:
+                os.remove(ready)
+            raise
         os.remove(ready)
         shutil.rmtree(staged, ignore_errors=True)
 
     def reopen(self):
         """Finish a restore and read everything again."""
-        self._drop_index()
         self._removed, self.news = None, []
+        try:                                    # not deleted: another running copy of the program may use it
+            with self.alone():
+                for table, in self.db.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
+                    self.db.execute("DELETE FROM %s" % table)
+            self._rows = None
+            self.close()
+        except sqlite3.DatabaseError:
+            self._drop_index()
         try:
-            self.finish_restore()
+            self.finish_restore(or_undo=True)
         finally:
             os.makedirs(self.books_dir, exist_ok=True)
             os.makedirs(self.removed_dir, exist_ok=True)
@@ -426,19 +507,21 @@ class Library:
 
     def set_folder(self, path, texts=True):
         path = os.path.abspath(path)
-        self._reload_meta()
-        for f in self.folders:
-            if f["path"] == path:
-                f["texts"] = texts
-                break
-        else:
-            self.folders.append({"path": path, "texts": texts})
-        self.save_meta()
+        with self.alone():
+            self._reload_meta()
+            for f in self.folders:
+                if f["path"] == path:
+                    f["texts"] = texts
+                    break
+            else:
+                self.folders.append({"path": path, "texts": texts})
+            self.save_meta()
 
     def drop_folder(self, path):
-        self._reload_meta()
-        self.meta["folders"] = [f for f in self.folders if f["path"] != path]
-        self.save_meta()
+        with self.alone():
+            self._reload_meta()
+            self.meta["folders"] = [f for f in self.folders if f["path"] != path]
+            self.save_meta()
 
     # ---------------------------------------------------------- index
     def _open_index(self):
@@ -598,12 +681,13 @@ class Library:
 
     def update(self, book_id, change, durable=True, commit=True):
         """Read the card again, let change(record) edit it, and save it."""
-        rec = self.get(book_id)
-        if rec is None:
-            raise LibraryError("the card cannot be read: %s" % self._path(book_id))
-        change(rec)
-        self.save(rec, durable, commit)
-        return rec
+        with self.alone(commit):
+            rec = self.get(book_id)
+            if rec is None:
+                raise LibraryError("the card cannot be read: %s" % self._path(book_id))
+            change(rec)
+            self.save(rec, durable, commit)
+            return rec
 
     def update_many(self, ids, change):
         """The same for many books: for title, done, total in lib.update_many(...). It may be stopped halfway:
@@ -611,28 +695,37 @@ class Library:
         ids = list(ids)
         try:
             for n, book_id in enumerate(ids):
-                rec = self.get(book_id)
-                if rec is None:
-                    if len(ids) == 1:
-                        raise LibraryError("the card cannot be read: %s" % self._path(book_id))
-                    continue
-                yield value(rec, "title"), n, len(ids)
-                if change(rec) is not False:
-                    self.save(rec, durable=len(ids) == 1, commit=False)
+                with self.alone(commit=False):
+                    rec = self.get(book_id)
+                    if rec is None:
+                        if len(ids) == 1:
+                            raise LibraryError("the card cannot be read: %s" % self._path(book_id))
+                        continue
+                    if change(rec) is not False:
+                        self.save(rec, durable=len(ids) == 1, commit=False)
                 self.tick()
+                yield value(rec, "title"), n + 1, len(ids)
         finally:
             self.commit()
 
-    def add(self, info, sha, size, loc, durable=True, commit=True):
-        """Add a book, or a new location of a known one. Return (id, "new"/"known"/"restored")."""
+    def add(self, info, sha, size, loc, durable=True, commit=True, change=None):
+        """Add a book, or a new location of a known one. Return (id, "new"/"known"/"restored").
+        change(record, is it new) can add something before the card is saved."""
+        with self.alone(commit):
+            return self._add(info, sha, size, loc, durable, commit, change)
+
+    def _add(self, info, sha, size, loc, durable, commit, change):
         book_id = self.find_sha(sha)
         if book_id:
             rec = self.get(book_id)
             if rec is not None:
                 self._add_location(rec, sha, loc)
+                if change:
+                    change(rec, False)
                 self.save(rec, durable, commit)
                 return book_id, "known"
-        rec = self._take_removed(sha)
+        rec = self._find_removed(sha)
+        removed = rec and os.path.join(self.removed_dir, rec["id"] + ".json")
         how = "restored" if rec else "new"
         if rec:
             self._add_location(rec, sha, loc)
@@ -643,7 +736,12 @@ class Library:
         while os.path.exists(self._path(rec["id"])) and os.path.getsize(self._path(rec["id"])):
             rec["id"] = "%s-%d" % (base, n)
             n += 1
-        self.save(rec, durable, commit)
+        if change:
+            change(rec, how == "new")
+        self.save(rec, durable or how == "restored", commit)
+        if removed:                             # not before the card is safe at its new place
+            os.remove(removed)
+            self._removed = None
         self.news.append(("added", rec["id"]))
         return rec["id"], how
 
@@ -729,22 +827,24 @@ class Library:
 
     def set_virtual(self, name, query, old=None):
         """Add a virtual library, or change the one called old (or name)."""
-        self._reload_meta()
-        out, new = [], {"name": name, "query": query}
-        for v in self.virtual:
-            if v["name"] in (old or name, name):
-                if new:
-                    out.append(new)
-                new = None
-            else:
-                out.append(v)
-        self.meta["virtual"] = out + ([new] if new else [])
-        self.save_meta()
+        with self.alone():
+            self._reload_meta()
+            out, new = [], {"name": name, "query": query}
+            for v in self.virtual:
+                if v["name"] in (old or name, name):
+                    if new:
+                        out.append(new)
+                    new = None
+                else:
+                    out.append(v)
+            self.meta["virtual"] = out + ([new] if new else [])
+            self.save_meta()
 
     def drop_virtual(self, name):
-        self._reload_meta()
-        self.meta["virtual"] = [v for v in self.virtual if v["name"] != name]
-        self.save_meta()
+        with self.alone():
+            self._reload_meta()
+            self.meta["virtual"] = [v for v in self.virtual if v["name"] != name]
+            self.save_meta()
 
     # ---------------------------------------------------------- removing
     def removed(self):
@@ -757,34 +857,48 @@ class Library:
 
     def remove(self, book_id, commit=True):
         """Take a book out of the library. The card is kept aside; the book file is not touched."""
-        os.replace(self._path(book_id), os.path.join(self.removed_dir, book_id + ".json"))
+        with self.alone(commit):
+            self._remove(book_id)
+        if not commit:
+            self.tick()
+
+    def _remove(self, book_id):
+        rec, new_id, n = self.get(book_id), book_id, 2
+
+        def taken():
+            """Has another book been removed under this id? A card keeps its id when the contents of the file change."""
+            aside = self.get(new_id, self.removed_dir)
+            return aside and not {f["sha256"] for f in aside["files"]} & {f["sha256"] for f in rec["files"]}
+        while rec and taken():
+            new_id, n = "%s-%d" % (book_id, n), n + 1
+        if new_id != book_id:
+            rec["id"] = new_id
+            config.write_atomic(os.path.join(self.removed_dir, rec["id"] + ".json"), config.dump_json(rec))
+            os.remove(self._path(book_id))
+        else:
+            os.replace(self._path(book_id), os.path.join(self.removed_dir, book_id + ".json"))
         self._removed = None
         self._unindex(book_id)
-        self.commit() if commit else self.tick()
 
     def restore(self, book_id):
-        if not os.path.exists(self._path(book_id)):
-            rec = self.get(book_id, self.removed_dir)
-            if rec and not any(self.find_sha(f["sha256"]) for f in rec["files"]):
-                os.replace(os.path.join(self.removed_dir, book_id + ".json"), self._path(book_id))
-                self._removed = None
-                self._index(rec)
-                self.db.execute("DELETE FROM rejected")     # its file may have been moved meanwhile
-                self.commit()
-                return True
+        with self.alone():
+            if not os.path.exists(self._path(book_id)):
+                rec = self.get(book_id, self.removed_dir)
+                if rec and not any(self.find_sha(f["sha256"]) for f in rec["files"]):
+                    os.replace(os.path.join(self.removed_dir, book_id + ".json"), self._path(book_id))
+                    self._removed = None
+                    self._index(rec)
+                    self.db.execute("DELETE FROM rejected")     # its file may have been moved meanwhile
+                    return True
         return False
 
-    def _take_removed(self, sha):
+    def _find_removed(self, sha):
         # a scan asks this for every new book, so the cards are read again only after a change
         stamp = os.stat(self.removed_dir).st_mtime_ns
         if self._removed is None or self._removed[0] != stamp:
             self._removed = stamp, {f["sha256"]: rec["id"] for rec in self.removed() for f in rec["files"]}
         book_id = self._removed[1].get(sha)
-        rec = self.get(book_id, self.removed_dir) if book_id else None
-        if rec:
-            os.remove(os.path.join(self.removed_dir, book_id + ".json"))
-            self._removed = None
-        return rec
+        return self.get(book_id, self.removed_dir) if book_id else None
 
 
 _NUM = re.compile(r"\d+(?:\.\d+)?")

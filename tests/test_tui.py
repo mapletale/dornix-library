@@ -1318,3 +1318,34 @@ def test_a_card_that_cannot_be_read_is_reported(term, tmp_path):
     t = term()
     t.wait_for("Cards that cannot be read: 1")
     t.quit()
+
+
+def test_the_second_window_says_that_the_library_is_open(term, tmp_path, books_dir):
+    first = start_scanned(term, books_dir)
+    first.keys(ENTER, ESC)
+    second = Term(tmp_path, [])
+    second.wait_for("already open in another window")
+    end = time.time() + 5
+    while second.exited is None and time.time() < end:
+        second.pump(0.1)
+    assert os.WEXITSTATUS(second.exited) == 1
+    os.close(second.fd)
+    first.quit()
+    term().quit()
+
+
+def test_contents_of_a_book_in_one_section(term, tmp_path):
+    """The whole book is one section with sections inside: they are its chapters."""
+    parts = "".join("<section><title><p>Part %d</p></title><p>%s</p></section>" % (n, "word " * 900) for n in range(1, 6))
+    data = fb2().decode("cp1251").replace("<p>Глава 1</p>", "<p>All</p>").replace(
+        "<p>Короткий текст.</p>", parts)
+    (tmp_path / "b.fb2").write_bytes(data.encode("cp1251"))
+    t = term(tmp_path / "b.fb2")
+    t.wait_for("Page 1")
+    t.keys("\t")
+    t.wait_for("Part 5")
+    t.keys("Part 4", ENTER)
+    t.wait_for("Part 4")
+    assert "Contents" not in t.text() and "word" in t.text()
+    t.keys(ESC)
+    t.quit()

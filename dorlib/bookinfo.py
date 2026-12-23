@@ -607,8 +607,9 @@ def _xmp(root, info):
 
 # ---------------------------------------------------------------- RTF
 def _rtf(data, info):
-    head = data[:65536].decode("latin-1")
-    m = re.search(r"\\ansicpg(\d+)", head)
+    start = max(0, data.find(b"{\\info"))       # after the tables of fonts and styles, which can be long
+    head = data[start:start + 65536].decode("latin-1")
+    m = re.search(r"\\ansicpg(\d+)", data[:4096].decode("latin-1"))
     codec = "cp" + m.group(1) if m else "cp1252"
 
     def get(word):

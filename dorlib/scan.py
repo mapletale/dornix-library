@@ -205,7 +205,8 @@ class Scanner:
                 yield from self._file(path, texts)
                 self.done += 1
                 self.lib.tick()
-            self._check_missing()
+            with self.lib.alone():
+                self._check_missing()
             self.complete = True
         finally:
             self.lib.commit()
@@ -324,22 +325,22 @@ class Scanner:
                     title = rec["edits"].get("title") or rec["meta"].get("title") or name
                     self.changed.append(Changed(old_book, title, old_sha, info, sha, len(data), loc))
                     return True
-                self._forget(rec, old_sha, path, member)
-        self.last_id, how = self.lib.add(info, sha, len(data), loc, durable=False, commit=False)
-        if card:                            # the card and the notes come with the book
-            rec = self.lib.get(self.last_id)
-            dlbook.join(rec, card, how == "new")
-            self.lib.save(rec, durable=False, commit=False)
+                self._forget(old_book, old_sha, path, member)
+        # the card and the notes of a DLBOOK file come with the book
+        self.last_id, how = self.lib.add(info, sha, len(data), loc, durable=False, commit=False, change=card and (
+            lambda rec, fresh: dlbook.join(rec, card, fresh)))
         if how != "known":
             self.books.append(self.last_id)
         self._count(how)
         return False
 
-    def _forget(self, rec, sha, path, member):
-        for f in rec["files"]:
-            if f["sha256"] == sha:
-                f["locations"] = [x for x in f["locations"] if (x["path"], x["member"]) != (path, member)]
-        self.lib.save(rec, durable=False, commit=False)
+    def _forget(self, book_id, sha, path, member):
+        def change(rec):
+            for f in rec["files"]:
+                if f["sha256"] == sha:
+                    f["locations"] = [x for x in f["locations"] if (x["path"], x["member"]) != (path, member)]
+        if self.lib.get(book_id):
+            self.lib.update(book_id, change, durable=False, commit=False)
 
     def _count(self, how):
         name = "added" if how == "new" else how
@@ -348,7 +349,7 @@ class Scanner:
     def _check_missing(self):
         """Mark books whose files are gone; forget old places of files that were moved."""
         waiting = {(c.loc["path"], c.loc["member"]) for c in self.changed}
-        alive, dead = set(), {}
+        alive, dead, away = set(), {}, self.lib.disconnected()
         exists = {}
         for path, member, book in self.lib.db.execute("SELECT path, member, book FROM locations").fetchall():
             if path in self.read_paths:
@@ -370,7 +371,7 @@ class Scanner:
             for f in rec["files"]:
                 f["locations"] = [x for x in f["locations"]
                                   if (enc(x["path"]), enc(x["member"])) not in gone
-                                  or (x["path"], x["member"]) in waiting]
+                                  or (x["path"], x["member"]) in waiting or away and self.lib.is_own(x["path"])]
             self.lib.save(rec, durable=False, commit=False, missing=False)
         lost = [b for b, in self.lib.db.execute("SELECT id FROM books").fetchall() if b not in alive]
         self.lib.mark_missing(lost)
@@ -383,8 +384,7 @@ class Scanner:
                                       change.size, change.loc)
             self.books.append(change.book)
             return
-        rec = self.lib.get(change.book)
-        self._forget(rec, change.sha, change.loc["path"], change.loc["member"])
+        self._forget(change.book, change.sha, change.loc["path"], change.loc["member"])
         book_id, how = self.lib.add(change.info, change.new_sha, change.size, change.loc)
         self.books.append(book_id)
         self._count(how)

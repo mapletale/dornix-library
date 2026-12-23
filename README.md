@@ -147,7 +147,8 @@ F1 shows the full list.
 Set `DORLIB_DATA` to keep the library in another folder. Each book has one JSON file in `books/`:
 that is all you need to synchronize the cards; highlights, comments and bookmarks are in it too. `index.sqlite` is only a fast index of these files; it
 can be deleted at any time and is built again. A card with a mistake does not stop the program: wrong values are left
-out, and cards that cannot be read at all are listed in Help, About. Virtual libraries are in `library.json`.
+out, and cards that cannot be read at all are listed in Help, About. Only one window can have the library open; a second
+one says so and closes. The program can be stopped at any moment without harm to the cards. Virtual libraries are in `library.json`.
 
 "Remove from the library" keeps the file on the disk, and the card can be returned from
 Library, Removed books. Files are deleted only after a question: by Book, Delete the file from disk, and after new books

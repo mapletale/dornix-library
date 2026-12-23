@@ -42,7 +42,7 @@ from .registry import registry
 BOOK_EXTS = (".fb2", ".fb2.zip", ".epub", ".docx", ".odt")       # always opened for reading
 # Bump when a change here can move paragraphs or characters: places in books are stored
 # together with this number and are looked up by their quote after it changes.
-PARSER_VERSION = 2
+PARSER_VERSION = 3
 TEXT_EXTS = (".txt", ".text", ".md", ".markdown", ".htm", ".html", ".xhtml")
 
 
@@ -1446,23 +1446,40 @@ def load_text(text):
 
 # ---------------------------------------------------------------- Markdown
 _MD_IMG = re.compile(r"!\[[^\]]*\]\([^)]*\)|!\[[^\]]*\]\[[^\]]*\]")
-_MD_LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)|\[([^\]]+)\]\[[^\]]*\]")
+_MD_LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)|\[([^\]]+)\]\[([^\]]*)\]")
+_MD_TARGET = re.compile(r"""^ {0,3}\[([^\]^][^\]]*)\]:\s*\S+(?:\s+["'(].*)?\s*$""")       # [name]: address "title"
+# what is taken literally: `code` and characters after a backslash
+_MD_LITERAL = re.compile(r"\\([!-/:-@\[-`{-~])|(?<!`)(`+)(?!`)(.+?)(?<!`)\2(?!`)")
+_MD_KEPT = re.compile("\ufdd0(\\d+)\ufdd1")
+_MD_ADDRESS = re.compile(r"<((?:https?|ftp|mailto):[^\s<>]+|[^\s<>@]+@[^\s<>@]+)>")
+_MD_TAG = re.compile(r"</?[A-Za-z][^<>]*>|<!--.*?-->|<[!?][^<>]*>")
 _MD_EMPH = [(re.compile(r"\*\*(.+?)\*\*"), r"\1"), (re.compile(r"__(.+?)__"), r"\1"),
             (re.compile(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])"), r"\1"),
             (re.compile(r"(?<![\w_])_(?!\s)(.+?)(?<!\s)_(?![\w_])"), r"\1"),
-            (re.compile(r"~~(.+?)~~"), r"\1"), (re.compile(r"`([^`]+)`"), r"\1")]
+            (re.compile(r"~~(.+?)~~"), r"\1")]
 
 
 _MD_NOTE = re.compile(r"^\[\^([^\]\s]+)\]:\s*(.*)$")
 
 
-def _md_inline(s):
-    s = _MD_IMG.sub("", s)
-    s = _MD_LINK.sub(lambda m: m.group(1) or m.group(2), s)
-    s = re.sub(r"<[^>]+>", "", s)
+def _md_inline(s, targets=()):
+    """The text without its marks. targets: names of the addresses for links like [text][name]."""
+    kept = []
+
+    def keep(m):
+        kept.append(m.group(1) or m.group(3).strip() or " ")
+        return "\ufdd0%d\ufdd1" % (len(kept) - 1)
+
+    def link(m):
+        known = m.group(1) or (m.group(3) or m.group(2)).lower() in targets
+        return m.group(1) or m.group(2) if known else m.group(0)
+    s = _MD_LITERAL.sub(keep, s)
+    s = _MD_LINK.sub(link, _MD_IMG.sub("", s))
+    s = re.sub(r"(?i)<br\s*/?>", " ", s)
+    s = _MD_TAG.sub("", _MD_ADDRESS.sub(r"\1", s))
     for rx, rep in _MD_EMPH:
         s = rx.sub(rep, s)
-    return html.unescape(s)
+    return _MD_KEPT.sub(lambda m: kept[int(m.group(1))] if int(m.group(1)) < len(kept) else "", html.unescape(s))
 
 
 def _md_notes(lines, notes):
@@ -1492,17 +1509,21 @@ def load_markdown(text):
     book = Book(fmt="md")
     notes = Notes(book.marks)
     lines = _md_notes(text.split("\n"), notes)
+    targets = {m.group(1).lower() for m in map(_MD_TARGET.match, lines) if m}
     items = []
     para = []
     quote = []
     fence = None
 
+    def inline(s):
+        return _md_inline(s, targets)
+
     def flush():
         if para:
-            items.append(("p", _md_inline(" ".join(x.strip() for x in para)), 0, []))
+            items.append(("p", inline(" ".join(x.strip() for x in para)), 0, []))
             del para[:]
         if quote:
-            items.append(("q", _md_inline(" ".join(quote)), 0, []))
+            items.append(("q", inline(" ".join(quote)), 0, []))
             del quote[:]
 
     i = 0
@@ -1526,13 +1547,13 @@ def load_markdown(text):
         m = re.match(r"^(#{1,6})\s+(.*?)\s*#*\s*$", s)
         if m:
             flush()
-            items.append(("h", _md_inline(m.group(2)), len(m.group(1)), []))
+            items.append(("h", inline(m.group(2)), len(m.group(1)), []))
             i += 1
             continue
         if para and i + 1 <= len(lines) and re.match(r"^(=+|-+)\s*$", s) and len(para) == 1:
             t = para.pop()
             flush()
-            items.append(("h", _md_inline(t), 1 if s[0] == "=" else 2, []))
+            items.append(("h", inline(t), 1 if s[0] == "=" else 2, []))
             i += 1
             continue
         if re.match(r"^([-*_])(\s*\1){2,}\s*$", s):
@@ -1561,10 +1582,10 @@ def load_markdown(text):
             flush()
             if not re.match(r"^\s*\|[\s:|-]+\|\s*$", l):
                 cells = [c.strip() for c in s.strip("|").split("|")]
-                items.append(("p", _md_inline(" | ".join(c for c in cells if c)), 0, []))
+                items.append(("p", inline(" | ".join(c for c in cells if c)), 0, []))
             i += 1
             continue
-        if _MD_IMG.fullmatch(s):
+        if _MD_IMG.fullmatch(s) or not para and _MD_TARGET.match(l):
             i += 1
             continue
         para.append(l)
@@ -1578,6 +1599,6 @@ def load_markdown(text):
         split = levels[1]
     book.chapters = _items_to_chapters(items, split)
     for key, paras in notes.text.items():
-        notes.text[key] = [_md_inline(p) for p in paras]
+        notes.text[key] = [inline(p) for p in paras]
     notes.add_chapter(book, {k: k for k in notes.order})
     return book

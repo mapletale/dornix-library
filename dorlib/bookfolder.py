@@ -156,7 +156,7 @@ class Copier:
             self.lib.commit()
 
     def _copy(self, rec):
-        new = False
+        made = {}
         for f in rec["files"]:
             if any(self.lib.is_own(x["path"]) and os.path.exists(x["path"]) for x in f["locations"]):
                 continue
@@ -164,20 +164,26 @@ class Copier:
             if not found:
                 self.failed += [(x["path"], N_("the file is missing or has changed")) for x in f["locations"][:1]]
                 continue
-            path, _fresh = store(self.lib.book_folder, rec, found[0], found[1], f["sha256"], found[2])
-            f["locations"] = [own_location(path)] + [x for x in f["locations"] if x["path"] != path]
-            new = True
-        if new:
+            made[f["sha256"]] = store(self.lib.book_folder, rec, found[0], found[1], f["sha256"], found[2])[0]
+        if not made:
+            return False
+        with self.lib.alone(commit=False):
+            rec = self.lib.get(rec["id"])       # copying takes time: another copy of the program may have changed it
+            if rec is None:
+                return False
+            for f in rec["files"]:
+                path = made.get(f["sha256"])
+                if path:
+                    f["locations"] = [own_location(path)] + [x for x in f["locations"] if x["path"] != path]
             old = [(p, f.get("previous") or []) for f in rec["files"] for p in f.pop("old_copies", [])]
             self.lib.save(rec, durable=False, commit=False)
-            for path, shas in old:              # copies of the version that the user has replaced
-                if self.lib.is_own(path) and any(same_contents(path, sha) for sha in shas) \
-                        and not self._used(path):
-                    try:
-                        discard(path)
-                    except OSError:
-                        pass
-        return new
+        for path, shas in old:                  # copies of the version that the user has replaced
+            if self.lib.is_own(path) and any(same_contents(path, sha) for sha in shas) and not self._used(path):
+                try:
+                    discard(path)
+                except OSError:
+                    pass
+        return True
 
     def _used(self, path):
         return self.lib.db.execute("SELECT 1 FROM locations WHERE path = ?", (library.enc(path),)).fetchone()
@@ -244,7 +250,7 @@ class Originals:
             for n, path in enumerate(self.paths):
                 yield path, n, len(self.paths)
                 try:
-                    with scan.KeepOpen():
+                    with scan.KeepOpen(), self.lib.alone(commit=False):
                         why = self._delete(path)
                 except UNREADABLE as e:
                     why = getattr(e, "strerror", None) or str(e)

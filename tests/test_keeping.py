@@ -478,3 +478,51 @@ def test_book_files_do_not_change(lib, folder, tmp_path):
     back_up(lib, tmp_path / "b.zip")
     restore(lib, tmp_path / "b.zip")
     assert digest == {p: hashlib.sha256((folder / p).read_bytes()).hexdigest() for p in tree(folder)}
+
+
+# ---------------------------------------------------------------- a disk that is not connected
+def test_a_disk_that_is_away_for_a_while(lib, folder, tmp_path):
+    """Neither the folder that is scanned nor the book folder: cards, places and copies are as before when it is back."""
+    a = full(lib, folder)
+    copy(lib, [a])
+    before = recs(lib)
+    for away in (folder, tmp_path / "own"):
+        for empty in (False, True):                     # the place of a disk is often an empty folder
+            os.rename(str(away), str(tmp_path / "away"))
+            if empty:
+                away.mkdir()
+            s = scan_(lib)
+            assert s.added == 0 and {k: r["note"] for k, r in recs(lib).items()} == {
+                k: r["note"] for k, r in before.items()}
+            assert lib.disconnected() is (away != folder)
+            if empty:
+                away.rmdir()
+            os.rename(str(tmp_path / "away"), str(away))
+            s = scan_(lib)
+            assert (s.added, s.missing, len(lib.rows())) == (0, 0, 3)
+            assert not lib.disconnected()
+    now = recs(lib)
+    for title, rec in before.items():
+        assert dict(now[title], files=0) == dict(rec, files=0)
+        assert {x for x in paths(now[title])} == {x for x in paths(rec)}
+
+
+def test_two_removed_books_with_one_id(lib, folder, tmp_path):
+    """The card has moved to a new version of the file, then the old version came back as another book."""
+    (folder / "a.fb2").write_bytes(fb2("A", text="old"))
+    scan_(lib)
+    a = recs(lib)["A"]["id"]
+    lib.update(a, lambda r: r.update(note="first"))
+    (folder / "a.fb2").write_bytes(fb2("A", text="the new version"))
+    s = scan_(lib)
+    s.resolve(s.changed[0], True)
+    lib.remove(a)
+    (folder / "b.fb2").write_bytes(fb2("A", text="old"))
+    scan_(lib)
+    lib.update(a, lambda r: r.update(note="second"))
+    kept = (tmp_path / "data" / "books" / (a + ".json")).read_bytes()
+    for _again in range(2):                             # the second time: stopped before the card was deleted
+        lib.remove(a)
+        assert sorted(r["note"] for r in lib.removed()) == ["first", "second"] and not lib.rows()
+        (tmp_path / "data" / "books" / (a + ".json")).write_bytes(kept)
+        lib.sync()
