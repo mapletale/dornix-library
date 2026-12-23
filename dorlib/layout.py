@@ -87,6 +87,16 @@ def flow(values, width, style="text"):
     return lines
 
 
+def path_lines(path, width, style=LABEL):
+    """A path goes to the next line after a separator, so that the name of the file stays whole if it can."""
+    rows = [""]
+    for part in re.findall(r"[^/\\]*[/\\]|[^/\\]+", path):
+        if rows[-1] and display_width(rows[-1] + part) > width:
+            rows.append("")
+        rows[-1] += part
+    return [line for r in rows for line in paragraphs(r, width, style)]
+
+
 def shift(lines, dx):
     return [[(x + dx, t, s, q) for x, t, s, q in line] for line in lines]
 

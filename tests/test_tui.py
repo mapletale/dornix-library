@@ -664,6 +664,13 @@ def test_card_shows_everything_and_filters(term, tmp_path, books_dir, cols):
     t.quit()
 
 
+def test_long_paths_keep_the_name_whole():
+    from dorlib import layout
+    for path in ("/home/user/books/Some Author/The name of a book.epub", "C:\\Users\\user\\books\\The name of a book.epub"):
+        rows = [line[0][1] for line in layout.path_lines(path, 25)]
+        assert "".join(rows) == path and rows[-1].endswith("The name of a book.epub") and max(map(len, rows)) <= 25
+
+
 def test_card_at_every_width(tmp_path):
     """No line leaves its box, whatever the width and the texts are."""
     from types import SimpleNamespace

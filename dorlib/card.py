@@ -277,7 +277,7 @@ class Card:
             out += layout.flow(info, w)
             for loc in f["locations"]:
                 gone = "" if os.path.exists(loc["path"]) else _("[missing] ")
-                out += layout.paragraphs(gone + loc["path"] + (": " + loc["member"] if loc["member"] else ""), w, LABEL)
+                out += layout.path_lines(gone + loc["path"] + (": " + loc["member"] if loc["member"] else ""), w)
         return out
 
     def _boxes(self, W):
