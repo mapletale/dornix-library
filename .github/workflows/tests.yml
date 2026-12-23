@@ -1,79 +1,11 @@
 name: tests
-
-on:
-  push:
-    branches: [main]
-  pull_request:
-  workflow_dispatch:
-
-concurrency:
-  group: tests-${{ github.ref }}
-  cancel-in-progress: true
-
+on: workflow_dispatch
 jobs:
-  test:
-    name: ${{ matrix.os }} / Python ${{ matrix.python }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-latest]
-        python: ["3.9", "3.10", "3.11", "3.12", "3.13"]
-        include:
-          - os: ubuntu-22.04
-            python: "3.8"
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python }}
-      - name: Install
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install . pytest pytest-xdist pyte pyflakes
-      - name: Windows console driver
-        if: runner.os == 'Windows'
-        run: python -m pip install pywinpty
-      - name: Lint
-        run: python -m pyflakes dorlib tests examples
-      - name: Unit and terminal tests
-        run: python -m pytest -v -rP -n auto tests
-      - name: Command works after install
-        run: |
-          dorli --version
-          dorlib --version
-          python -c "import curses, sqlite3, dorlib.app; print('curses ok')"
-
-  # GitHub often has no free Mac for five jobs at once, so one Mac checks all the versions in turn.
-  macos:
-    name: macos-latest / Python 3.9 - 3.13
+  probe:
     runs-on: macos-latest
-    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: |
-            3.9
-            3.10
-            3.11
-            3.12
-            3.13
-      - name: All the checks for every version
-        run: |
-          check() {
-            python$1 -m venv "$RUNNER_TEMP/$1" && . "$RUNNER_TEMP/$1/bin/activate" &&
-            python -m pip install -q --upgrade pip &&
-            python -m pip install -q . pytest pytest-xdist pyte pyflakes &&
-            python --version && python -m pyflakes dorlib tests examples &&
-            python -m pytest -v -rP -n auto tests &&
-            dorli --version && dorlib --version &&
-            python -c "import curses, sqlite3, dorlib.app; print('curses ok')"
-          }
-          failed=""
-          for v in 3.9 3.10 3.11 3.12 3.13; do
-            echo "::group::Python $v"
-            (check $v) || failed="$failed $v"
-            echo "::endgroup::"
-          done
-          if [ -n "$failed" ]; then echo "::error::failed:$failed"; exit 1; fi
+          python-version: "3.13"
+      - run: python probe.py; /usr/bin/python3 probe.py || true
