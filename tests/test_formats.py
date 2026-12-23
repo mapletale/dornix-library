@@ -72,6 +72,12 @@ def test_pdf():
         bookinfo.read("x.pdf", b"<html>")
 
 
+def test_rtf_with_long_tables_before_the_facts():
+    data = b"{\\rtf1\\ansi\\ansicpg1251{\\fonttbl" + b"{\\f1 Arial;}" * 20000 + b"}{\\info{\\title Far}{\\author Ann B}}}"
+    i = bookinfo.read("x.rtf", data)
+    assert (i["title"], i["authors"]) == ("Far", ["Ann B"])
+
+
 def test_rtf_and_the_rest():
     i = bookinfo.read("x.rtf", b"{\\rtf1\\ansi\\ansicpg1251{\\info{\\title \\'cc\\'e8\\'f0}{\\author \\u1051?\\u1077?\\u1084?}}}")
     assert (i["title"], i["authors"]) == ("Мир", ["Лем"])

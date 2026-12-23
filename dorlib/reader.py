@@ -464,14 +464,16 @@ class Reader(CursorMode):
     def contents(self):
         items, targets = [], []
         cur = 0
-        for ci, ch in enumerate(self.book.chapters):
-            if not ch.title:
-                continue
-            pg = self.page_for((ci, -1, 0))
+        found = [((ci, -1, 0), ch.title) for ci, ch in enumerate(self.book.chapters) if ch.title]
+        if len(found) <= 3:     # the whole book may be one section: its headings are the chapters
+            found += [((ci, bi, 0), "  " + b[1]) for ci, ch in enumerate(self.book.chapters)
+                      for bi, b in enumerate(ch.blocks) if b[0] == "h" and b[1].strip()]
+        for target, title in sorted(found):
+            pg = self.page_for(target)
             if pg <= self.page:
                 cur = len(items)
-            items.append((ch.title, pg + 1))
-            targets.append((ci, -1, 0))
+            items.append((title, pg + 1))
+            targets.append(target)
         if not items:
             self.ui.message(_("Contents"), _("This book has no chapters."))
             return

@@ -30,7 +30,10 @@ def run_steps(app, title, steps, stop):
         app.draw(show_cursor=False)
         line = clip_left(name, WIDTH) if os.path.isabs(name) else clip(name, WIDTH)[0]
         app.ui.progress(title, line, done, total)
-        if app.keys.read(0) == "Esc" and app.ui.confirm(title, stop, default=1, cancel=False):
+        key = app.keys.read(0)
+        if key == "Esc":
+            app.lib.commit()                    # while the user thinks, another copy of the program may write
+        if key == "Esc" and app.ui.confirm(title, stop, default=1, cancel=False):
             steps.close()
             return False
     return True
@@ -129,6 +132,12 @@ def _ask_folder(app, path):
 def copy_now(app, ids):
     """Copy the books. Return the ids of those that were copied."""
     title, lib = _("Copying books"), app.lib
+    if lib.disconnected():
+        if not app.ui.confirm(title, _(
+                "The library has books in this folder, but now it is empty or not there:\n%s\n\nIs its disk connected? "
+                "Library, Book folder can copy the new books later.") % lib.book_folder, (
+                (_("Do &not copy"), False), (_("&Copy anyway"), True)), cancel=False):
+            return []
     c = bookfolder.Copier(lib, ids)
     if not _enough_space(app, title, lib.book_folder, c.total):
         return []

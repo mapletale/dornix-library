@@ -27,6 +27,9 @@ def N_(s):
 
 
 RU = {
+    'The library has books in this folder, but now it is empty or not there:\n%s\n\nIs its disk connected? Library, Book folder can copy the new books later.': 'В этой папке есть книги библиотеки, но сейчас она пуста или недоступна:\n%s\n\nПодключён ли её диск? Новые книги можно скопировать позже: Библиотека, Папка книг.',
+    '&Copy anyway': '&Всё равно копировать',
+    'the library is already open in another window; close the program there first': 'библиотека уже открыта в другом окне; сначала закройте программу там',
     'Facts from the file again': 'Сведения из файла заново',
     'Stop? What is already changed stays changed.': 'Остановить? Что уже изменено, останется изменённым.',
     'another copy of the program is busy with the library; wait until it has finished and try again': 'с библиотекой сейчас работает другая копия программы; подождите, пока она закончит, и повторите',
@@ -717,6 +720,9 @@ RU = {
 }
 
 FR = {
+    'The library has books in this folder, but now it is empty or not there:\n%s\n\nIs its disk connected? Library, Book folder can copy the new books later.': "La bibliothèque a des livres dans ce dossier, mais il est vide ou absent :\n%s\n\nSon disque est-il branché ? Les nouveaux livres peuvent être copiés plus tard : Bibliothèque, Dossier des livres.",
+    '&Copy anyway': '&Copier quand même',
+    'the library is already open in another window; close the program there first': "la bibliothèque est déjà ouverte dans une autre fenêtre ; fermez-y d'abord le programme",
     'Facts from the file again': 'Relire les données du fichier',
     'Stop? What is already changed stays changed.': 'Arrêter ? Ce qui est déjà modifié le reste.',
     'another copy of the program is busy with the library; wait until it has finished and try again': "une autre copie du programme utilise la bibliothèque ; attendez qu'elle ait fini et recommencez",

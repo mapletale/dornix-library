@@ -1021,7 +1021,10 @@ class App:
                 continue
             shown = time.monotonic()
             self._draw_progress(s, path)
-            if self.keys.read(0) == "Esc" and self.ui.confirm(
+            key = self.keys.read(0)
+            if key == "Esc":
+                self.lib.commit()               # while the user thinks, another copy of the program may write
+            if key == "Esc" and self.ui.confirm(
                     _("Scanning"), _("Stop scanning? The books already found stay in the library.")):
                 break
         self._ask_changed(s)
@@ -1721,6 +1724,7 @@ def main(argv=None):
             sys.stderr.flush()
 
     try:
+        lock = library.only_copy()
         lib = library.Library(progress=progress)
     except (library.LibraryError, OSError, sqlite3.Error) as e:
         sys.stderr.write("dorli: %s\n" % _(str(e)))
@@ -1730,6 +1734,8 @@ def main(argv=None):
     manager.safe = args.no_plugins
     manager.start(lambda p: (sys.stderr.write(_("Loading the plugin: %s") % p.name + "\r"), sys.stderr.flush()))
     App(args, lib, cfg, manager).run()
+    if lock:
+        lock.close()
 
 
 if __name__ == "__main__":

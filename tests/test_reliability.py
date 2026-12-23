@@ -12,7 +12,7 @@ import time
 
 import pytest
 
-from dorlib import bookfolder, bookinfo, books, card, config, layout, library, scan
+from dorlib import backup, bookfolder, bookinfo, books, card, config, layout, library, scan
 from dorlib.library import Library, LibraryError, WriteError
 from dorlib.scan import Scanner
 from samples import fb2, zbytes
@@ -244,6 +244,85 @@ def test_a_second_copy_waits_and_harms_nothing(lib, folder, tmp_path, monkeypatc
     other.close()
 
 
+def test_only_one_copy_opens_a_library(tmp_path):
+    root = str(tmp_path / "data")
+    script = ("import sys; from dorlib import library\n"
+              "try: f = library.only_copy(sys.argv[1])\n"
+              "except library.LibraryError as e: print(e); sys.exit(3)\n"
+              "print('open', flush=True); sys.stdin.read(1)")
+    env = dict(os.environ, PYTHONPATH=ROOT)
+
+    def start():
+        return subprocess.Popen([sys.executable, "-c", script, root], env=env, stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, universal_newlines=True)
+    first = start()
+    assert first.stdout.readline().strip() == "open"
+    started = time.time()
+    out, _err = start().communicate(timeout=30)
+    assert "already open" in out and time.time() - started < 8
+    with pytest.raises(LibraryError, match="already open"):
+        library.only_copy(root)
+    library.only_copy(str(tmp_path / "another")).close()
+    first.kill()                                    # nothing is left behind by a sudden end
+    first.communicate()
+    for _attempt in range(50):
+        try:
+            library.only_copy(root).close()
+            break
+        except LibraryError:
+            time.sleep(0.1)
+    else:
+        raise AssertionError("the library stays locked")
+
+
+def test_two_copies_do_not_undo_each_other(lib, folder, tmp_path, monkeypatch):
+    """What one copy saves while the other is between reading and saving the same card would be lost."""
+    many(folder, 2)
+    run_scan(lib)
+    book_id = lib.rows()[0].id
+    monkeypatch.setattr(library, "PATIENCE", 0.1)
+    other = Library(str(tmp_path / "data"))
+
+    def change(rec):
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            other.update(book_id, lambda r: r.update(note="lost"))
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            other.remove(book_id)
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            other.set_virtual("lost", "x")
+        rec["rating"] = 5
+    lib.update(book_id, change)
+    for _step in lib.update_many([book_id], change):
+        pass
+    other.update(book_id, lambda r: r.update(note="kept"))
+    assert (lib.get(book_id)["rating"], lib.get(book_id)["note"]) == (5, "kept")
+    with pytest.raises(ZeroDivisionError):
+        lib.update(book_id, lambda rec: 1 // 0)
+    other.set_virtual("mine", "x")                  # an error does not leave the library locked
+    other.close()
+
+
+def test_restoring_while_another_copy_is_open(lib, folder, tmp_path):
+    many(folder, 4)
+    run_scan(lib)
+    for _step in backup.Backup(lib, {}, str(tmp_path / "b.zip")).run():
+        pass
+    other = Library(str(tmp_path / "data"))
+    lib.remove(lib.rows()[0].id)
+    assert len(other.rows()) == 3
+    archive = backup.Archive(str(tmp_path / "b.zip"))
+    r = backup.Restore(lib, archive, {})
+    for _step in r.run():
+        pass
+    r.finish()
+    archive.close()
+    assert len(lib.rows()) == len(other.rows()) == 4
+    book_id = other.rows()[0].id
+    other.update(book_id, lambda rec: rec.update(note="after"))
+    assert [row.note for row in lib.rows() if row.id == book_id] == ["after"]
+    other.close()
+
+
 def test_long_work_lets_the_others_in(lib, folder, monkeypatch):
     many(folder, 6)
     commits = []
@@ -281,8 +360,8 @@ def test_changing_many_cards_can_be_stopped(lib, folder):
     for _i in range(5):
         next(steps)
     steps.close()
-    assert sum(r.tags == "new" for r in lib.rows()) == 4
-    assert library.categories(lib.rows())["tags"] == [("new", 4, 'tag:"=new"')]
+    assert sum(r.tags == "new" for r in lib.rows()) == 5
+    assert library.categories(lib.rows())["tags"] == [("new", 5, 'tag:"=new"')]
     assert lib.total_size() == sum(os.path.getsize(str(p)) for p in folder.iterdir())
 
 

@@ -329,3 +329,15 @@ def test_page_stays_when_the_window_changes():
 def test_old_russian_encodings(codec):
     b = books.load("a.txt", data=LONG.encode(codec))
     assert b.chapters[0].blocks[0][1] == LONG.strip()
+
+
+def test_markdown_keeps_what_is_literal():
+    for text, plain in [
+            ("a `<name>@<version>` b", "a <name>@<version> b"), ("``a`b`` and `*x*`", "a`b and *x*"),
+            ("\\<commit\\> \\*not\\* \\\\", "<commit> *not* \\"), ("`&lt;` &lt;b&gt;", "&lt; <b>"),
+            ("[Fix#1][Patch by B] z", "[Fix#1][Patch by B] z"), ("1 < b and c > 2", "1 < b and c > 2"),
+            ("see <http://x.org/a_b_c>", "see http://x.org/a_b_c"), ("x<br/>*it* <!-- no -->**y**", "x it y"),
+            ("one ` two", "one ` two")]:
+        assert [b[1] for b in books.load("x.md", ("# T\n\n" + text).encode()).chapters[0].blocks] == [plain]
+    book = books.load("x.md", b"# T\n\n[text][A] and [b][]\n\n[a]: http://x.org 'Title'\n[B]: <y>\n\nend")
+    assert [b[1] for b in book.chapters[0].blocks] == ["text and b", "end"]
