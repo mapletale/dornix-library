@@ -14,7 +14,7 @@ from .library import now
 from .registry import registry
 from .textutil import display_width
 from .translate import Translator
-from .ui import _BUTTON5, _wrap, clip
+from .ui import clip, getmouse, _BUTTON5, _wrap
 
 COLOR_NAMES = {"yellow": N_("yellow"), "green": N_("green"), "blue": N_("blue"), "pink": N_("pink"),
                "orange": N_("orange"), "purple": N_("purple"), "": N_("comment")}
@@ -466,7 +466,7 @@ class CursorMode:
 
     def _mouse(self):
         try:
-            _id, mx, my, _z, bs = curses.getmouse()
+            _id, mx, my, _z, bs = getmouse()
         except curses.error:
             return
         step = 2 if self.two else 1

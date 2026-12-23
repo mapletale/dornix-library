@@ -1,10 +1,11 @@
 """The panels of the main screen: virtual libraries and tags on the left, the book on the right."""
 
-from . import ai, library
-from .card import FIELDS, STATUS_NAMES, shown, stars
+from . import ai, layout, library
+from .card import FIELDS
 from .i18n import _, N_
+from .layout import LABEL, STATUS_NAMES, links, stars
 from .textutil import display_width
-from .ui import clip, wrap_ranges
+from .ui import clip
 
 TITLES = {"virtual": N_("Virtual libraries"), "tags": N_("Tags"), "genres": N_("Genres"),
           "author": N_("Authors"), "series": N_("Series"), "lang": N_("Languages"),
@@ -87,18 +88,13 @@ class Browser:
     def choose(self, add=False):
         """Enter: show only these books. Space: add the condition, or take it back."""
         group, value, _t, _n, query = self.rows[self.sel]
-        app = self.app
         if value is None:
             self.open ^= {group}
             self._build()
         elif group == "virtual":
-            app.open_virtual(value)
-        elif add and query in app.query:
-            app.set_query(" ".join(app.query.replace(query, " ").split()))
-        elif add:
-            app.set_query((app.query.rstrip() + " " + query).strip())
+            self.app.open_virtual(value)
         else:
-            app.set_query("" if app.query == query else query)
+            self.app.apply_filter(query, add)
 
     def handle(self, k):
         """Return True if the key is used here."""
@@ -126,41 +122,121 @@ class Browser:
             self.choose()
 
 
-def draw_details(app, x, y, w, h):
-    """The facts about the selected book that fit; empty fields are not shown."""
-    ui, p = app.ui, app.pal
-    for i in range(h):
-        ui.fill(y + i, x, w, p["text"])
-        ui.put(y + i, x, "\u2502", p["syn_com"])
-    rec = app.selected_record()
-    if rec is None:
-        return
-    x, w, end = x + 2, w - 3, y + h
-    lines = []
-    for field, label in FIELDS:
-        text = shown(rec, field)
-        if field == "number" or not text:
-            continue
-        if field == "title":
-            lines += [(text[a:b], "syn_key") for a, b in wrap_ranges(text, w)]
-        elif field == "authors":
-            lines += [(text[a:b], "text") for a, b in wrap_ranges(text, w)] + [("", "text")]
-        elif field in ("note", "annotation"):
-            lines += [("", "text"), (_(label), "syn_com")]
-            lines += [(text[a:b], "text") for a, b in wrap_ranges(text, w)]
+class Details:
+    """The selected book. The title and the tags are always seen, what is between them scrolls,
+    and the last line is a button that opens the card."""
+
+    def __init__(self, app):
+        self.app = app
+        self.book = None
+        self.top = 0
+        self.sel = None             # number of the link under the keyboard; None - the button
+        self.links = []             # [(query, line of the scrolled part or None)]
+        self.hits = []              # [(y, x, line)] on the screen
+        self.room = 1
+
+    def _parts(self, rec, w, h):
+        """(lines above, scrolled lines, lines below)"""
+        labels = dict(FIELDS)
+        head = layout.paragraphs(library.value(rec, "title"), w, layout.HEAD)[:3]
+        head += layout.flow(links(rec, "authors"), w)[:2] if library.value(rec, "authors") else []
+
+        def row(field, values):
+            label = _(labels[field]) + ": "
+            return layout.labelled(label, layout.flow(values, w - display_width(label)), display_width(label))
+        body = []
+        series = links(rec, "series")
+        if series:
+            number = library.value(rec, "number")
+            body += row("series", series + ([("#" + number, None)] if number else []))
+        # these speak for themselves: 1961, en, EPUB, Faber
+        for fields in (("year", "lang", "format", "publisher"), ("status", "rating")):
+            values = [v for f in fields for v in links(rec, f)]
+            body += layout.flow(values, w) if values else []
+        body += row("ai", links(rec, "ai")) if links(rec, "ai") else []
+        if self.app.row.notes:
+            body += layout.paragraphs(_("Notes: %d") % self.app.row.notes, w, LABEL)
+        for title, text in ((_("Annotation"), library.value(rec, "annotation")),
+                            (_("Comment on the book"), rec.get("note")), (_("AI opinion"), ai.of_record(rec).get("verdict"))):
+            if text:
+                body += [[]] + layout.paragraphs(title, w, "syn_type") + layout.paragraphs(text, w)
+        foot = []
+        for field in ("genres", "tags"):
+            foot += row(field, links(rec, field)) if links(rec, field) else []
+        if not rec.get("tags"):
+            foot += layout.paragraphs(_("No tags yet: Ctrl+T"), w, LABEL)
+        most = max(1, h // 2 - 2)
+        if len(foot) > most:                    # a small window; the card shows them all
+            foot = foot[:most - 1] + [[(0, _("More tags are in the card"), LABEL, None)]]
+        return head, body, foot
+
+    def draw(self, x, y, w, h, focused):
+        ui, p = self.app.ui, self.app.pal
+        for i in range(h):
+            ui.fill(y + i, x, w, p["text"])
+            ui.put(y + i, x, "\u2502", p["syn_com"])
+        self.hits, self.links = [], []
+        rec = self.app.selected_record()
+        if rec is None:
+            self.button_y = None
+            return
+        if rec["id"] != self.book:
+            self.book, self.top, self.sel = rec["id"], 0, None
+        x, w = x + 2, w - 4
+        head, body, foot = self._parts(rec, w, h)
+        rule = [[(0, "\u2500" * w, LABEL, None)]]
+        self.room = room = max(1, h - len(head) - len(foot) - 3)
+        for lines, scrolled in ((head, False), (body, True), (foot, False)):
+            self.links += [(q, i if scrolled else None) for i, line in enumerate(lines) for _x, _t, _s, q in line if q]
+        chosen = None
+        if self.sel is not None:
+            self.sel = min(self.sel, len(self.links) - 1)
+            chosen, row = self.links[self.sel]
+            if self.follow and row is not None:
+                self.top = max(row - room + 1, min(self.top, row))
+        self.follow = False
+        self.top = max(0, min(self.top, len(body) - room))
+        seen = body[self.top:self.top + room]
+        lines = head + rule + seen + [[]] * (room - len(seen)) + rule + foot
+        for i, line in enumerate(lines[:h - 1]):
+            layout.draw(ui, p, y + i, x, line, w, query=self.app.query, chosen=chosen if focused else None)
+            self.hits.append((y + i, x, line))
+        if len(body) > room:
+            ui._scrollbar(y + len(head) + 1, x + w + 1, room, self.top, len(body))
+        self.button_y = y + h - 1
+        attr = p["button_sel" if focused and self.sel is None else "button"]
+        ui.fill(self.button_y, x - 1, w + 3, attr)
+        text = clip("[ " + _("Open the card") + "  F4 ]", w)[0]
+        ui.put(self.button_y, x + max(0, (w - display_width(text)) // 2), text, attr, w)
+
+    follow = False
+
+    def scroll(self, n):
+        self.top = max(0, self.top + n)         # draw() stops it at the end
+
+    def handle(self, k):
+        """Return True if the key is used here."""
+        steps = {"Up": -1, "Down": 1, "PgUp": 1 - self.room, "PgDn": self.room - 1, "Home": -10 ** 6, "End": 10 ** 6}
+        if k in steps:
+            self.scroll(steps[k])
+        elif k in ("Left", "Right"):
+            # the button is one more place in the circle of links
+            n = len(self.links)
+            now = n if self.sel is None else self.sel
+            now = (now + (1 if k == "Right" else -1)) % (n + 1)
+            self.sel, self.follow = None if now == n else now, True
+        elif k == "Enter" and self.sel is None:
+            self.app.cmd_card()
+        elif k in ("Enter", " ") and self.sel is not None:
+            self.app.apply_filter(self.links[self.sel][0], k == " ")
         else:
-            if field == "ai":
-                text += ". " + ai.of_record(rec)["verdict"] if ai.of_record(rec).get("verdict") else ""
-            if field == "series" and library.value(rec, "number"):
-                text += " #" + library.value(rec, "number")
-            text = _(label) + ": " + text
-            lines += [(text[a:b], "text") for a, b in wrap_ranges(text, w)]
-    if app.row.notes:
-        lines += [("", "text"), (_("Notes: %d") % app.row.notes, "syn_key")]
-    files = ["%s" % f.get("type", "").upper() for f in rec["files"]]
-    lines.insert(next((i for i, l in enumerate(lines) if not l[0]), 0) + 1, (_("Format") + ": " + ", ".join(files), "text"))
-    for text, style in lines[:end - y]:
-        ui.put(y, x, text, p[style], w)
-        y += 1
-    if len(lines) > h:
-        ui.put(end - 1, x + w - 1, "\u2193", p["linenum_cur"])
+            return False
+        return True
+
+    def click(self, mx, my):
+        if my == self.button_y:
+            return self.app.cmd_card()
+        for y, x, line in self.hits:
+            query = layout.link_at(line, mx - x) if y == my else None
+            if query:
+                return self.app.apply_filter(query)

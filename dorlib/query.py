@@ -90,9 +90,9 @@ def _term(field, value):
         text = getattr(row, attr)
         if attr == "tags":
             text += "\n" + row.genres
-        elif attr == "authors":
-            text = text.replace(", ", "\n")
-        text = fold(text)
+        text = fold(text).replace('"', "")       # a phrase in a query cannot hold quotation marks
+        if attr == "authors" and exact:         # a name can have a comma too: "King, Jr."
+            return ", %s, " % word in ", %s, " % text
         return word in text.split("\n") if exact else word in text
     return test
 

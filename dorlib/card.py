@@ -1,14 +1,13 @@
 """The card: all facts about a book, or the common ones of several books, with editing."""
 
+import curses
 import os
 
-from . import ai, aidialogs, library
+from . import ai, aidialogs, layout, library
 from .i18n import _, N_
+from .layout import LABEL, STATUS_NAMES, links, stars
 from .textutil import display_width, to_latin
-from .ui import _BUTTON5, _human, clip_left, wrap_ranges
-
-STATUS_NAMES = {"new": N_("Not started"), "reading": N_("Reading"),
-                "finished": N_("Finished"), "paused": N_("On hold")}
+from .ui import clip, getmouse, _BUTTON5, _human
 
 FIELDS = [
     ("title", N_("Title")), ("authors", N_("Authors")), ("series", N_("Series")),
@@ -19,10 +18,9 @@ FIELDS = [
 ]
 LISTS = ("authors", "genres", "tags")
 LONG = ("note", "annotation")
-
-
-def stars(n):
-    return "*" * n + "." * (5 - n) if n else ""
+THE_BOOK = ("title", "authors", "series", "number", "year", "lang", "publisher", "isbn", "genres")
+MINE = ("status", "rating", "tags", "note")
+TWO_COLUMNS, THREE_COLUMNS = 90, 170        # screen widths
 
 
 def shown(rec, field):
@@ -48,22 +46,27 @@ def split_list(text):
 
 
 class Card:
-    """Keys work on the selected field; every change is saved at once in all the books."""
+    """Keys work on the selected field; every change is saved at once in all the books.
+
+    The card is drawn as boxes in one, two or three columns that scroll together. A row of a box is
+    (line, field it belongs to, is it a part of a long text); see layout.py for the lines."""
 
     def __init__(self, app, ids):
         self.app = app
         self.ui = app.ui
         self.ids = ids
         self.recs = []
-        self.sel = 0
+        self.field = "title"
         self.top = 0
+        self.follow = True          # scroll to the selected field at the next drawing
 
     def load(self):
         self.recs = [r for r in (self.app.lib.get(i) for i in self.ids) if r]
         return bool(self.recs)
 
     def run(self):
-        """Return "read" if the user wants to read the book, otherwise None."""
+        """Return "read" if the user wants to read the book, ("filter", query) after a click on a value
+        that works as a filter, otherwise None."""
         old = self.ui.overlay
         self.ui.overlay = self.draw
         try:
@@ -76,18 +79,11 @@ class Card:
                 k = self.ui.read_key()
                 if isinstance(k, str) and len(k) == 1:
                     k = to_latin(k)         # the letters work in the Russian layout too
-                last = len(FIELDS) - 1
                 if k in ("Esc", "F4", "F10", "q"):
                     return None
-                if k == "Up":
-                    self.sel = max(0, self.sel - 1)
-                elif k in ("Down", "Tab"):
-                    self.sel = min(last, self.sel + 1)
-                elif k in ("Home", "PgUp"):
-                    self.sel = 0
-                elif k in ("End", "PgDn"):
-                    self.sel = last
-                elif k == "Del":
+                if self._move(k):
+                    continue
+                if k == "Del":
                     self.revert()
                 elif k in ("F3", "r") and len(self.recs) == 1:
                     return "read"
@@ -96,9 +92,13 @@ class Card:
                 elif k in ("F7", "C-d"):
                     self.app.find_online(self.ids)
                     self.load()
+                elif k == "f":
+                    query = self._ask_filter()
+                    if query:
+                        return "filter", query
                 elif k == "C-p" or k == "Enter" and self._no_opinion():
                     self._ai(aidialogs.Asker(self.app, self.ids).ask())
-                elif k == "Enter" and FIELDS[self.sel][0] == "ai":
+                elif k == "Enter" and self.field == "ai":
                     aidialogs.show(self.app, self.recs[0])
                 elif k == "C-v":
                     self._ai(aidialogs.Asker(self.app, self.ids).answer())
@@ -109,9 +109,63 @@ class Card:
                 elif k == "F1":
                     self.app.cmd_help()
                 elif k == "Mouse":
-                    self._mouse()
+                    query = self._mouse()
+                    if query:
+                        return "filter", query
         finally:
             self.ui.overlay = old
+
+    # ---------------------------------------------------------- moving
+    def _spans(self):
+        """{field: (column, first row, last row)}"""
+        out = {}
+        for c, (_x, _w, rows) in enumerate(self.columns):
+            for y, (_line, field, _long) in enumerate(rows):
+                if field:
+                    out[field] = (c, out[field][1] if field in out else y, y)
+        return out
+
+    def _move(self, k):
+        """Return True if the key only moves about the card."""
+        spans = self._spans()
+        order = list(spans)
+        i = order.index(self.field)
+        col, first, last = spans[self.field]
+        new = None
+        if k == "Down" and first <= self.top + self.rows - 1 < last:
+            self._scroll(3)                 # a long text: its end first
+        elif k == "Up" and first < self.top <= last:
+            self._scroll(-3)
+        elif k in ("Up", "S-Tab"):
+            new = max(0, i - 1)
+        elif k in ("Down", "Tab"):
+            new = min(len(order) - 1, i + 1)
+        elif k in ("Home", "End"):
+            new = 0 if k == "Home" else len(order) - 1
+        elif k in ("PgUp", "PgDn", " "):
+            self._scroll((self.rows - 1) * (-1 if k == "PgUp" else 1))
+        elif k in ("Left", "Right"):
+            near = [(abs(y - first), order.index(f)) for f, (c, y, _l) in spans.items()
+                    if c == col + (1 if k == "Right" else -1)]
+            new = min(near)[1] if near else i
+        else:
+            return False
+        if new is not None:
+            self.field, self.follow = order[new], True
+        return True
+
+    def _scroll(self, n):
+        self.top += n               # draw() keeps it inside the card
+
+    def _ask_filter(self):
+        """The filter of the selected field; if it has several values, the user chooses one."""
+        if not self._common(self.field)[1]:
+            return None
+        found = [(t, q) for t, q in links(self.recs[0], self.field) if q]
+        if len(found) < 2:
+            return found[0][1] if found else None
+        i = self.ui.choose(_("Show the books with"), [t for t, _q in found])
+        return None if i is None else found[i][1]
 
     # ---------------------------------------------------------- editing
     def _common(self, field):
@@ -126,10 +180,10 @@ class Card:
             self.ui.message(_("AI opinion"), _("The answer was about another book. It is saved in its card."))
 
     def _no_opinion(self):
-        return FIELDS[self.sel][0] == "ai" and not (len(self.recs) == 1 and ai.of_record(self.recs[0]))
+        return self.field == "ai" and not (len(self.recs) == 1 and ai.of_record(self.recs[0]))
 
     def edit(self):
-        field, label = FIELDS[self.sel]
+        field, label = self.field, dict(FIELDS)[self.field]
         text, _same = self._common(field)
         label = _(label)
         if field == "status":
@@ -153,7 +207,7 @@ class Card:
 
     def revert(self):
         """Back to what the book file says."""
-        field = FIELDS[self.sel][0]
+        field = self.field
         if field == "ai":
             if any(map(ai.of_record, self.recs)) and self.ui.confirm(
                     _("AI opinion"), _("Remove the opinion of the AI from the card?"), default=1, cancel=False):
@@ -168,88 +222,198 @@ class Card:
         self.load()
         self.app.reload()
 
-    # ---------------------------------------------------------- drawing
-    def _file_lines(self):
+    # ---------------------------------------------------------- the boxes
+    def _box(self, title, rows, w, field=None):
+        """A frame around the rows. field: the frame belongs to this long text."""
+        b = self.app.pal.border
+        name = clip(" " + title + " ", w - 4)[0]
+        used = display_width(name)
+        long = field is not None
+        side = [(0, b[5], "special", None), (w - 1, b[5], "special", None)]
+        return ([([(0, b[0] + b[4], "special", None), (2, name, layout.HEAD, None),
+                   (2 + used, b[4] * (w - 3 - used) + b[1], "special", None)], field, long)]
+                + [(side + layout.shift(line and [line], 2)[0] if line else side, f or field, long)
+                   for line, f in rows]
+                + [([(0, b[2] + b[4] * (w - 2) + b[3], "special", None)], field, long)])
+
+    def _value(self, field, width):
+        """The lines of a value."""
+        text, same = self._common(field)
+        if not same:
+            return layout.paragraphs(_("<different>"), width, LABEL)
+        if field in LONG or field == "title":
+            return layout.paragraphs(text or "-", width, LABEL if not text else layout.HEAD if field == "title" else "text")
+        found = links(self.recs[0], field)
+        return layout.flow(found, width) if found else [[(0, "-", LABEL, None)]]
+
+    def _fields(self, fields, w):
+        labels = dict(FIELDS)
+        names = {f: _("Comment") if f == "note" else _(labels[f]) for f in fields}
+        room = min(max(map(display_width, names.values())) + 2, max(4, w // 2))
+        rows = []
+        for f in fields:
+            name = clip(names[f], room - 1)[0]
+            lines = layout.labelled(name, self._value(f, w - 2 - room), room)
+            lines = layout.shift(lines, 2)
+            if any(f in r["edits"] for r in self.recs):
+                lines[0].insert(0, (0, "*", layout.HEAD, None))
+            rows += [(l, f) for l in lines]
+            if f == "status" and len(self.recs) == 1 and self.recs[0].get("opened"):
+                rec = self.recs[0]
+                done = library.percent(rec)
+                text = "%s %d%%, %s" % (layout.bar(int(done), 100, 10), done, rec["opened"][:10])
+                rows += [(l, None) for l in layout.shift(layout.labelled(
+                    clip(_("Read"), room - 1)[0], layout.paragraphs(text, w - 2 - room), room), 2)]
+        return rows
+
+    def _files(self, w):
         rec = self.recs[0]
         out = []
         for f in rec["files"]:
-            info = "%s, %s" % (f.get("type", "").upper(), _human(f.get("size") or 0))
+            info = [(f.get("type", "").upper(), next((q for _t, q in links(rec, "format")), None)
+                     if f is rec["files"][0] else None), (_human(f.get("size") or 0), None)]
             if f.get("drm"):
-                info += ", " + _("protected (DRM)")
-            out.append((_("File"), info))
+                info.append((_("protected (DRM)"), None))
+            out += layout.flow(info, w)
             for loc in f["locations"]:
                 gone = "" if os.path.exists(loc["path"]) else _("[missing] ")
-                out.append(("", gone + loc["path"] + (": " + loc["member"] if loc["member"] else "")))
-        done = library.percent(rec)
-        if rec.get("opened"):
-            out.append((_("Read"), "%d%%, %s" % (done, rec["opened"][:10])))
+                out += layout.path_lines(gone + loc["path"] + (": " + loc["member"] if loc["member"] else ""), w)
         return out
 
+    def _boxes(self, W):
+        """[(x, width, rows)]: the columns."""
+        n = 3 if W >= THREE_COLUMNS else 2 if W >= TWO_COLUMNS else 1
+        room = W - 2 - (n - 1)                  # one column for the scroll bar, one on the left
+        if n == 1:
+            widths = [room]
+        elif n == 2:
+            widths = [room * 2 // 5, room - room * 2 // 5]
+        else:
+            widths = [room * 3 // 10, room * 3 // 10, room - 2 * (room * 3 // 10)]
+        first, last, one = widths[0] - 4, widths[-1] - 4, len(self.recs) == 1
+        middle = widths[-2 if n == 3 else -1] - 4
+
+        text, same = self._common("annotation")
+        if text or not same:
+            lines = self._value("annotation", middle)
+        else:
+            lines = layout.paragraphs(_("Enter - write it, F7 - look for it online"), middle, LABEL)
+        about = self._box(self._mark("annotation") + _("Annotation"), [(l, None) for l in lines], middle + 4, "annotation")
+        opinion = ai.of_record(self.recs[0]) if one else {}
+        if opinion:
+            lines = layout.assessment(opinion, last)
+        else:
+            text, same = self._common("ai")
+            lines = layout.paragraphs(_("Enter - copy a request for an AI chat") if same and not text
+                                      else text if same else _("<different>"), last, LABEL)
+        opinion = self._box(_("AI opinion"), [(l, None) for l in lines], last + 4, "ai")
+        book = self._box(_("The book"), self._fields(THE_BOOK, first), first + 4)
+        mine = self._box(_("My notes"), self._fields(MINE, first), first + 4)
+        if one:
+            files = self._box(_("File"), [(l, None) for l in self._files(first)], first + 4)
+        else:
+            files = self._box(_("Books"), [(l, None) for r in self.recs for l in layout.items(
+                [library.value(r, "title")], first)], first + 4)
+        columns = {1: [book + mine + about + opinion + files], 2: [book + mine + files, about + opinion],
+                   3: [book + mine + files, about, opinion]}[n]
+        out, x = [], 1
+        for w, rows in zip(widths, columns):
+            out.append((x, w, rows))
+            x += w + 1
+        return out
+
+    def _mark(self, field):
+        return "* " if any(field in r["edits"] for r in self.recs) else ""
+
+    # ---------------------------------------------------------- drawing
     def draw(self):
         ui, p = self.ui, self.app.pal
         H, W = ui.size()
         for y in range(H):
             ui.fill(y, 0, W, p["text"])
+        self.columns = self._boxes(max(W, 24))
+        self.rows = max(1, H - 2)
+        total = max(len(rows) for _x, _w, rows in self.columns)
+        if self.follow:
+            _c, first, last = self._spans()[self.field]
+            if first <= 1:
+                first = 0
+            if first < self.top or last - first >= self.rows:
+                self.top = first
+            elif last >= self.top + self.rows:
+                self.top = last - self.rows + 1
+            self.follow = False
+        self.top = max(0, min(self.top, total - self.rows))
+        for x, w, rows in self.columns:
+            for i, (line, field, long) in enumerate(rows[self.top:self.top + self.rows]):
+                act = field == self.field
+                if act and not long:
+                    ui.fill(1 + i, x + 1, w - 2, p["sel"])
+                    layout.draw(ui, p, 1 + i, x, line[:2], w)               # the frame keeps its color
+                    layout.draw(ui, p, 1 + i, x, line[2:], w - 1, True)
+                elif act:                                                   # a long text: only its frame
+                    edge = len(line) - 1 if line[0][1][0] != p.border[5] else 1
+                    layout.draw(ui, p, 1 + i, x, [(dx, t, "syn_num", q) if j <= edge else (dx, t, s, q)
+                                                  for j, (dx, t, s, q) in enumerate(line)], w)
+                    if edge > 1:
+                        layout.draw(ui, p, 1 + i, x, line[1:2], w, True)
+                else:
+                    layout.draw(ui, p, 1 + i, x, line, w)
+        if total > self.rows:
+            ui._scrollbar(1, W - 1, self.rows, self.top, total)
         ui.fill(0, 0, W, p["status"])
         title = _("Book card") if len(self.recs) == 1 else _("Card: %d books") % len(self.recs)
-        ui.put(0, 1, title, p["status_hi"], W - 2)
-        lw = min(max(display_width(_(l)) for _f, l in FIELDS) + 2, W // 3)
-        extra = self._file_lines() if len(self.recs) == 1 else []
-        rows = H - 3
-        self.top = max(self.sel - rows + 1, min(self.top, self.sel))
-        y = 1
-        for i, (field, label) in enumerate(FIELDS[self.top:], self.top):
-            if y > rows:
+        used = ui.put(0, 1, title, p["status_hi"], W - 2)
+        note = _("* edited by you")
+        if any(r["edits"] for r in self.recs) and used + display_width(note) + 4 <= W:
+            ui.put(0, W - display_width(note) - 1, note, p["status"])
+        self._draw_keys(H - 1, W)
+
+    def _draw_keys(self, y, W):
+        """The line with keys; they can be clicked too."""
+        one = len(self.recs) == 1
+        keys = [("Esc", _("Back"), "Esc"), ("Enter", _("Edit"), "Enter"), ("F", _("Filter"), "f")]
+        keys += [("F3", _("Read it"), "F3")] if one else []
+        keys += [("^P", _("Ask AI"), "C-p"), ("^V", _("Answer"), "C-v"), ("F7", _("Online"), "F7")]
+        keys += [("F5", _("Cover"), "F5")] if one else []
+        keys += [("Del", _("As in the file"), "Del")]
+        ui, p = self.ui, self.app.pal
+        ui.fill(y, 0, W, p["status"])
+        x, self.key_x = 1, []
+        for key, label, code in keys:
+            w = len(key) + 1 + display_width(label)
+            if x + w > W:
                 break
-            text, same = self._common(field)
-            act = i == self.sel
-            attr = p["sel"] if act else p["text"]
-            edited = any(field in r["edits"] for r in self.recs)
-            ui.fill(y, 0, W, attr)
-            ui.put(y, 1, "*" if edited else " ", attr)
-            ui.put(y, 3, _(label), attr if act else p["syn_key"], lw)
-            if not same:
-                ui.put(y, 4 + lw, _("<different>"), attr if act else p["syn_com"], W - lw - 5)
-            elif field == "ai" and not text:
-                ui.put(y, 4 + lw, _("Enter - copy a request for an AI chat"), attr if act else p["syn_com"], W - lw - 5)
-            else:
-                ui.put(y, 4 + lw, " ".join(text.split("\n")), attr, W - lw - 5)
-            y += 1
-        self.shown_rows = y - 1
-        y += 1
-        # the rest of the screen: the selected long text, then the file
-        field = FIELDS[self.sel][0]
-        text, _same = self._common(field)
-        if display_width(text.replace("\n", " ")) > W - lw - 5:
-            room = max(0, H - 2 - y - len(extra) - 1)
-            for a, b in wrap_ranges(text, W - 8)[:room]:
-                ui.put(y, 4, text[a:b], p["text"], W - 8)
-                y += 1
-            y += 1
-        for name, info in extra:
-            if y >= H - 1:
-                break
-            ui.put(y, 3, name, p["syn_com"], lw)
-            ui.put(y, 4 + lw, clip_left(info, W - lw - 5), p["syn_com"], W - lw - 5)
-            y += 1
-        ui.fill(H - 1, 0, W, p["status"])
-        hint = _(" Esc back  Enter edit  ^P ask AI  ^V answer  F7 online  F3 read  F5 cover  Del as in the file   * edited by you")
-        if len(self.recs) > 1:
-            hint = _(" Esc back  Enter edit in all the books  ^P ask AI  ^V answer  F7 online  Del as in the file   * edited by you")
-        ui.put(H - 1, 0, hint, p["status"], W)
+            ui.put(y, x, key, p["status_hi"])
+            ui.put(y, x + len(key) + 1, label, p["status"])
+            self.key_x.append((x, x + w, code))
+            x += w + 2
 
     def _mouse(self):
-        import curses
+        """Return the filter that was clicked."""
         try:
-            _id, _mx, my, _z, bs = curses.getmouse()
+            _id, mx, my, _z, bs = getmouse()
         except curses.error:
-            return
+            return None
         if bs & curses.BUTTON4_PRESSED:
-            self.sel = max(0, self.sel - 1)
+            self._scroll(-3)
         elif bs & _BUTTON5:
-            self.sel = min(len(FIELDS) - 1, self.sel + 1)
-        elif bs & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED) and 1 <= my <= self.shown_rows:
-            i = self.top + my - 1
-            if i == self.sel:
-                self.app.keys.pending.append("Enter")
-            self.sel = i
+            self._scroll(3)
+        elif not bs & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED):
+            return None
+        elif my == self.ui.size()[0] - 1:
+            self.app.keys.pending += [code for a, b, code in self.key_x if a <= mx < b]
+        elif 1 <= my <= self.rows:
+            for x, w, rows in self.columns:
+                i = self.top + my - 1
+                if not (x <= mx < x + w and i < len(rows)):
+                    continue
+                line, field, _long = rows[i]
+                query = layout.link_at(line, mx - x)
+                if query:
+                    return query
+                if field and field == self.field:
+                    self.app.keys.pending.append("Enter")
+                elif field:
+                    self.field = field
+        return None

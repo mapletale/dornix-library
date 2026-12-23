@@ -6,7 +6,7 @@ from . import library, notes
 from .cursor import COLOR_NAMES
 from .i18n import _, N_
 from .textutil import display_width
-from .ui import _BUTTON5, clip, wrap_ranges
+from .ui import clip, getmouse, wrap_ranges, _BUTTON5
 
 KINDS = [("", N_("All")), ("bookmark", N_("Bookmarks")), ("comment", N_("Comments"))]
 
@@ -117,7 +117,7 @@ class NotesList:
     def _mouse(self):
         """Return True if the selected note was clicked once more."""
         try:
-            _id, _mx, my, _z, bs = curses.getmouse()
+            _id, _mx, my, _z, bs = getmouse()
         except curses.error:
             return False
         if bs & curses.BUTTON4_PRESSED:

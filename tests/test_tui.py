@@ -96,7 +96,7 @@ class Term:
     def click(self, *events):
         """Mouse events come one by one: a press alone draws nothing."""
         for e in events:
-            os.write(self.fd, e.encode("utf-8"))
+            os.write(self.fd, e.encode("latin-1"))      # the old form of the events is bytes, not text
             self.pump(0.2)
 
     def text(self):
@@ -109,6 +109,12 @@ class Term:
                 return True
             self.pump(0.1)
         raise AssertionError("%r not on screen:\n%s" % (needle, self.text()))
+
+    def wait_gone(self, needle, timeout=5.0):
+        end = time.time() + timeout
+        while needle in self.text():
+            assert time.time() < end, "%r still on screen:\n%s" % (needle, self.text())
+            self.pump(0.1)
 
     def alive(self):
         self.pump(0.05)
@@ -276,8 +282,8 @@ def test_marked_books_drm_remove_restore(term, tmp_path, books_dir):
     t.keys(ENTER, ESC, "\x01", F4)
     t.wait_for("Card: 4 books")
     t.wait_for("<different>")
-    t.keys(*[DOWN] * 12, ENTER, "a; b", ENTER)
-    t.wait_for("a; b")
+    t.keys(*[DOWN] * 11, ENTER, "a; b", ENTER)
+    t.wait_for("a \u00b7 b")
     t.keys(ESC, ESC)
     assert all(r["tags"] == ["a", "b"] for r in cards(tmp_path).values())
     t.keys("solaris", ESC, "соляр", F8)
@@ -402,6 +408,7 @@ def test_find_facts_online(term, tmp_path, books_dir):
     (plugins / "slow.py").write_text("import os, time\ndef search(query, fetch):\n"
                                      "    if os.path.exists(%r): time.sleep(60)\n" % str(hang))
     t = term(books_dir, cfg={"sources_off": ["Open Library", "FantLab"]})
+    t.wait_for("Scanning finished")
     t.keys(ENTER, ESC, '"the tale', "\x04")
     t.wait_for("to: slow, Test source.")
     t.keys(ENTER)
@@ -419,8 +426,11 @@ def test_find_facts_online(term, tmp_path, books_dir):
     t.keys("\x04")
     t.wait_for("slow: no answer", 10)
     t.keys(ESC)
+    t.wait_gone("slow: no answer")
     hang.unlink()
-    t.keys(ESC, "locked", "\x04")
+    t.keys(ESC)
+    t.wait_for("of 4")
+    t.keys("locked", "\x04")
     t.wait_for("Nothing was found")
     t.keys(ESC, ESC)
     t.quit()
@@ -485,8 +495,10 @@ def test_ask_an_ai_through_the_clipboard(term, tmp_path, books_dir):
     t.keys("ai:>=8 age:<=12")
     t.wait_for("1 of 1")
     t.keys(F4)
-    t.wait_for("8/10, famous, 12+")
-    t.keys(*[DOWN] * 11, ENTER)
+    t.wait_for("The book")
+    t.keys(END)
+    t.wait_for("8/10")
+    t.keys(ENTER)
     t.wait_for("Another Tale - B. Writer: the same mood")
     t.keys(ESC, DEL)
     t.wait_for("Remove the opinion")
@@ -516,8 +528,8 @@ def test_the_answer_of_an_ai_is_pasted_by_the_terminal(term, tmp_path, books_dir
     t.wait_for('Filter: "the tale')
     t.keys(F4, paste(ANSWER % "lost"))
     t.wait_for("Score: 8 of 10")
-    t.keys(ENTER, ENTER)
-    t.wait_for("8/10, famous, 12+")
+    t.keys(ENTER, ENTER, END)
+    t.wait_for("8/10")
     assert records(tmp_path)["The Tale"]["tags"] == ["dragons", "winter"]
     t.keys(ESC, ESC, paste("solaris"))                    # an ordinary paste is still a filter
     t.wait_for("Filter: solaris")
@@ -527,6 +539,7 @@ def test_the_answer_of_an_ai_is_pasted_by_the_terminal(term, tmp_path, books_dir
 
 def test_tags_and_virtual_libraries(term, tmp_path, books_dir):
     t = term(books_dir, rows=36, cols=150)
+    t.wait_for("Scanning finished")
     t.keys(ENTER, ESC, "tale", "\x14", "to read", ENTER)
     t.wait_for("\u221a  to read")
     t.keys(ESC, ESC, "\x01", "\x14")
@@ -555,6 +568,149 @@ def test_tags_and_virtual_libraries(term, tmp_path, books_dir):
     t.wait_for("1 of 1")
     assert "Virtual libraries" not in t.text()
     t.quit()
+
+
+def place(t, text, last=False):
+    """(x, y) of a text on the screen."""
+    found = [(line.find(text), y) for y, line in enumerate(t.screen.display) if text in line]
+    assert found, "%r not on screen:\n%s" % (text, t.text())
+    return found[-1 if last else 0]
+
+
+def click_on(t, text, last=False, dx=0):
+    x, y = place(t, text, last)
+    x += dx
+    t.click(mouse(0, x, y), mouse(0, x, y, up=True))
+
+
+def long_book(tmp_path):
+    """A book with a long annotation, a note and an opinion of an AI."""
+    from dorlib import ai
+    path = next(p for p in (tmp_path / "data" / "dorlib" / "books").glob("*.json") if '"title": "The Tale"' in p.read_text("utf-8"))
+    rec = json.loads(path.read_text(encoding="utf-8"))
+    rec["edits"] = {"annotation": "\n".join("Line %d of the annotation." % i for i in range(1, 60)) + "\nThe very end."}
+    rec["tags"] = ["dragons", "winter"]
+    rec["assessment"] = ai.new({"score": 6, "fame": 2, "age": 14, "verdict": "Fine.", "strengths": ["Clear"],
+                                "weaknesses": ["Short"], "summary": "About dragons.", "difficulty": "easy"})
+    path.write_text(json.dumps(rec), encoding="utf-8")
+
+
+def test_panel_of_the_book(term, tmp_path, books_dir):
+    t = start_scanned(term, books_dir)
+    t.quit()
+    long_book(tmp_path)
+    t = term(rows=36, cols=150)
+    t.keys('"the tale')
+    t.wait_for("1 of 1")
+    text = t.text()
+    assert "Tags: dragons \u00b7 winter" in text and "[ Open the card  F4 ]" in text and "The very end." not in text
+    x, y = place(t, "Line 1 of")
+    t.click(*[mouse(65, x, y)] * 25)                    # the wheel scrolls the text; the tags stay
+    t.wait_for("The very end.")
+    assert "Tags: dragons \u00b7 winter" in t.text() and "The Tale" in t.text().split("\n")[1]
+    click_on(t, "dragons \u00b7 winter", dx=11)
+    t.wait_for('Filter: tag:"=winter"')
+    t.wait_for("1 of 1")
+    click_on(t, "dragons \u00b7 winter", dx=11)                    # once more: all the books
+    t.wait_for("of 4")
+    click_on(t, "A. Writer")
+    t.wait_for('Filter: author:"=A. Writer"')
+    t.keys(ESC)
+    x, y = place(t, "The very end.")
+    t.click(mouse(0, x, y), mouse(0, x, y, up=True))    # plain text does nothing
+    assert "Book card" not in t.text()
+    click_on(t, "Open the card")
+    t.wait_for("Book card")
+    t.keys(ESC, "\t", "\t", ENTER)                      # the button is the first thing on the panel
+    t.wait_for("Book card")
+    t.keys(ESC, LEFT, ENTER)                            # the value before the button: the last tag
+    t.wait_for('Filter: tag:"=winter"')
+    t.keys(LEFT, " ")
+    t.wait_for('Filter: tag:"=winter" tag:"=dragons"')
+    t.keys(" ")
+    t.wait_for('Filter: tag:"=winter"_')
+    t.keys(HOME)
+    t.wait_for("Line 1 of")
+    t.keys(ESC, ESC)
+    t.wait_for("of 4")
+    t.quit()
+
+
+@pytest.mark.parametrize("cols", [70, 120, 190])
+def test_card_shows_everything_and_filters(term, tmp_path, books_dir, cols):
+    t = start_scanned(term, books_dir)
+    t.quit()
+    long_book(tmp_path)
+    t = term(rows=40, cols=cols)
+    t.keys('"the tale', F4)
+    t.wait_for("The book")
+    seen = t.text()
+    for _i in range(8):
+        t.keys("\x1b[6~", wait=0.1)                     # PgDn
+        seen += t.text()
+    for text in ("Line 1 of the", "Line 30 of the", "The very end.", "6/10", "About dragons.", "+ Clear", "- Short",
+                 "dragons \u00b7 winter", "t.epub", "* edited by you"):
+        assert text in seen, text
+    t.keys(*["\x1b[5~"] * 8, wait=0.1)
+    if cols > 90:                                       # to the next column and back
+        t.keys(RIGHT, "f", LEFT)
+        assert "Book card" in t.text()
+        t.click(*[mouse(65, cols // 2 + 10, 10)] * 3)
+        t.click(*[mouse(64, cols // 2 + 10, 10)] * 3)
+    click_on(t, "House")
+    t.wait_for('publisher:"=House"')
+    t.keys(F4, END, "f")
+    t.wait_for("Show the books with")
+    t.keys(DOWN, DOWN, ENTER)
+    t.wait_for("Filter: age:<=14")
+    t.wait_for("1 of 1")
+    t.keys(F4)
+    click_on(t, "Year")                                 # a label chooses the field, again - edits it
+    click_on(t, "Year")
+    t.wait_for("Year:")
+    t.keys(ESC)
+    click_on(t, "Read it")                              # the line with keys
+    t.wait_for("Page 1")
+    t.keys(ESC)
+    t.quit()
+
+
+def test_long_paths_keep_the_name_whole():
+    from dorlib import layout
+    for path in ("/home/user/books/Some Author/The name of a book.epub", "C:\\Users\\user\\books\\The name of a book.epub"):
+        rows = [line[0][1] for line in layout.path_lines(path, 25)]
+        assert "".join(rows) == path and rows[-1].endswith("The name of a book.epub") and max(map(len, rows)) <= 25
+
+
+def test_card_at_every_width(tmp_path):
+    """No line leaves its box, whatever the width and the texts are."""
+    from types import SimpleNamespace
+    from dorlib import ai, card, library
+    from dorlib.textutil import display_width
+    from dorlib.themes import BORDERS
+    from samples import epub
+    data = epub("A very long title of a book " * 5)
+    path = tmp_path / "a.epub"
+    path.write_bytes(data)
+    lib = library.Library(str(tmp_path / "lib"))
+    info = {"title": "A very long title " * 9, "authors": ["Longname" * 8, "\u65e5\u672c" * 30], "sort": [], "format": "epub", "drm": False, "genres": [],
+            "series": "", "number": "", "year": "", "lang": "", "publisher": "", "isbn": "", "annotation": "word " * 300 + "x" * 200}
+    rec = library.new_record(info, library.sha256(data), len(data), library.location(str(path), "", 1, 1))
+    rec.update(tags=["tag" * 20, "b"], note="n " * 200, opened="2026-01-01", assessment=ai.new({
+        "score": 3, "fame": 5, "age": 0, "difficulty": "hard", "knowledge": "none", "verdict": "v" * 300,
+        "strengths": ["s " * 90], "weaknesses": ["w" * 90], "similar": [{"title": "t" * 99}]}))
+    c = card.Card(SimpleNamespace(ui=None, pal=SimpleNamespace(border=BORDERS["single"]), lib=lib), [rec["id"]])
+    for recs in ([rec], [rec, dict(rec, tags=[], note="")]):
+        c.recs = recs
+        for W in list(range(24, 200, 7)) + [89, 90, 169, 170]:
+            columns = c._boxes(W)
+            assert max(x + w for x, w, _rows in columns) <= W - 1
+            for _x, w, rows in columns:
+                for line, _field, _long in rows:
+                    assert max(dx + display_width(text) for dx, text, _s, _q in line) <= w, (W, line)
+                    content = line[2:]
+                    assert all(dx + display_width(text) <= w - 1 for dx, text, _s, _q in content
+                               if line[0][1] == "\u2502"), (W, line)
 
 
 def test_book_that_cannot_be_read_here(term, tmp_path):
@@ -658,6 +814,7 @@ def test_highlights_and_comments(term, tmp_path):
     t.wait_for("1 of 1")
     assert one_record(tmp_path)["position"] == place
     # Markdown
+    t.pump(0.5)         # the last Esc changes nothing on the screen, and must not join the next key
     t.keys("\x0e", F2)
     t.wait_for("Save to the file")
     t.keys(str(tmp_path / "notes.md"), ENTER)
@@ -697,6 +854,21 @@ def test_footnote_window_back_and_delete(term, tmp_path):
     t.wait_for("1 of 1")
     assert len(one_record(tmp_path)["highlights"][0]["parts"]) > 1
     t.quit()
+
+
+def test_mouse_of_the_old_ncurses():
+    import curses
+    from dorlib.ui import OldMouse
+    down, up, bare = curses.BUTTON1_PRESSED, curses.BUTTON1_RELEASED, curses.REPORT_MOUSE_POSITION
+    wheel = OldMouse.WHEEL_DOWN
+    for events, meaning in (
+            ([(5, down), (5, up), (5, bare)], [down, up, wheel]),
+            ([(5, bare), (5, bare)], [wheel, wheel]),
+            # dragging there and back, then the wheel
+            ([(5, down), (6, up), (7, up), (5, up), (5, bare), (5, bare)], [down, bare, bare, bare, up, wheel]),
+            ([(5, curses.BUTTON4_PRESSED)], [curses.BUTTON4_PRESSED])):
+        m = OldMouse()
+        assert [m.fix(x, 1, bs) for x, bs in events] == meaning
 
 
 def test_mouse_selects_and_opens(term, tmp_path):

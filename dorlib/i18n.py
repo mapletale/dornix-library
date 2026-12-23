@@ -27,10 +27,26 @@ def N_(s):
 
 
 RU = {
-    ' Esc back  Enter edit  ^P ask AI  ^V answer  F7 online  F3 read  F5 cover  Del as in the file   * edited by you':
-        ' Esc назад  Enter изменить  ^P спросить ИИ  ^V ответ  F7 в сети  F3 читать  F5 обложка  Del как в файле   * изменено вами',
-    ' Esc back  Enter edit in all the books  ^P ask AI  ^V answer  F7 online  Del as in the file   * edited by you':
-        ' Esc назад  Enter изменить во всех книгах  ^P спросить ИИ  ^V ответ  F7 в сети  Del как в файле   * изменено вами',
+    '* edited by you': '* изменено вами',
+    'Answer': 'Ответ',
+    'As in the file': 'Как в файле',
+    'Ask AI': 'Спросить ИИ',
+    'Back': 'Назад',
+    'Books': 'Книги',
+    'Difficulty': 'Сложность',
+    'Edit': 'Изменить',
+    'Enter - write it, F7 - look for it online': 'Enter - написать, F7 - найти в сети',
+    'Fame': 'Известность',
+    'Filter': 'Фильтр',
+    'More tags are in the card': 'Остальные теги в карточке',
+    'My notes': 'Мои пометки',
+    'No tags yet: Ctrl+T': 'Тегов пока нет: Ctrl+T',
+    'Online': 'В сети',
+    'Open the card': 'Открыть карточку',
+    'Read it': 'Читать',
+    'Score': 'Оценка',
+    'Show the books with': 'Показать книги, где',
+    'The book': 'Книга',
     '1. Paste it into any AI chat.': '1. Вставьте его в любой чат с ИИ.',
     '2. Copy the whole answer.': '2. Скопируйте ответ целиком.',
     '3. Come back and press Ctrl+V, here or later in the list of books.':
@@ -695,10 +711,26 @@ RU = {
 }
 
 FR = {
-    ' Esc back  Enter edit  ^P ask AI  ^V answer  F7 online  F3 read  F5 cover  Del as in the file   * edited by you':
-        " Échap retour  Entrée modifier  ^P demander à l'IA  ^V réponse  F7 en ligne  F3 lire  F5 couverture  Suppr comme dans le fichier   * modifié par vous",
-    ' Esc back  Enter edit in all the books  ^P ask AI  ^V answer  F7 online  Del as in the file   * edited by you':
-        " Échap retour  Entrée modifier dans tous les livres  ^P demander à l'IA  ^V réponse  F7 en ligne  Suppr comme dans le fichier   * modifié par vous",
+    '* edited by you': '* modifié par vous',
+    'Answer': 'Réponse',
+    'As in the file': 'Comme dans le fichier',
+    'Ask AI': "Demander à l'IA",
+    'Back': 'Retour',
+    'Books': 'Livres',
+    'Difficulty': 'Difficulté',
+    'Edit': 'Modifier',
+    'Enter - write it, F7 - look for it online': 'Entrée - écrire, F7 - chercher en ligne',
+    'Fame': 'Notoriété',
+    'Filter': 'Filtrer',
+    'More tags are in the card': 'Les autres étiquettes sont dans la fiche',
+    'My notes': 'Mes notes',
+    'No tags yet: Ctrl+T': "Pas encore d'étiquettes : Ctrl+T",
+    'Online': 'En ligne',
+    'Open the card': 'Ouvrir la fiche',
+    'Read it': 'Lire',
+    'Score': 'Note',
+    'Show the books with': 'Afficher les livres avec',
+    'The book': 'Le livre',
     '1. Paste it into any AI chat.': "1. Collez-la dans n'importe quel chat d'IA.",
     '2. Copy the whole answer.': '2. Copiez toute la réponse.',
     '3. Come back and press Ctrl+V, here or later in the list of books.':

@@ -45,3 +45,27 @@ def test_categories():
     for found in cats.values():
         for value, n, query in found:
             assert len(filter_rows(ROWS, query)) == n, (value, query)
+
+
+def test_values_with_commas_and_quotation_marks():
+    from dorlib.query import quote
+    rows = [row("a", "A", 'Martin Luther King, Jr., Philip "Phil" Dick'), row("b", "B", "King, Stephen")]
+    for name, found in (("Martin Luther King, Jr.", "a"), ('Philip "Phil" Dick', "a"), ("King, Stephen", "b"), ("King", "b")):
+        assert [r.id for r in filter_rows(rows, quote("author", name))] == found.split(), name
+
+
+def test_links_of_a_card_find_the_card(tmp_path):
+    from dorlib import ai, layout, library
+    lib = library.Library(str(tmp_path / "lib"))
+    info = {"title": "T", "authors": ["A, Jr.", "B"], "sort": [], "genres": ["sci-fi"], "series": 'The "S"', "year": "c. 1961",
+            "lang": "en", "publisher": "Faber & Faber", "number": "", "isbn": "", "annotation": "", "format": "fb2", "drm": False}
+    rec = library.new_record(info, "0" * 64, 1, library.location(str(tmp_path / "x.fb2"), "", 1, 1))
+    rec.update(tags=["to read"], rating=4, status="paused", assessment=ai.new({"score": 7, "fame": 3, "age": 0}))
+    lib.save(rec)
+    seen = 0
+    for field in ("authors", "genres", "series", "year", "lang", "publisher", "tags", "rating", "status", "format", "ai"):
+        for text, query in layout.links(rec, field):
+            assert text and len(filter_rows(lib.rows(), query)) == 1, query
+            seen += 1
+    assert seen == 14
+    lib.close()
