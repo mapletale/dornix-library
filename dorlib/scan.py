@@ -5,11 +5,12 @@ The files are only read. A file whose size and time did not change is not read a
 
 import json
 import os
+import stat
 import zipfile
 from collections import namedtuple
 
-from . import bookinfo, dlbook
-from .books import BOOK_EXTS, DAMAGED, TEXT_EXTS, BookError, _bytes_io
+from . import bookinfo, config, dlbook
+from .books import BOOK_EXTS, DAMAGED, TEXT_EXTS, BookError
 from .i18n import N_
 from .registry import registry
 from .library import dec, enc, location, locations, sha256
@@ -61,16 +62,54 @@ def _members(z, texts):
     return books
 
 
+class KeepOpen:
+    """with KeepOpen(): read_member() leaves the last archive open. Reading the list of files of an archive with
+    a hundred thousand books takes longer than reading a book from it."""
+
+    depth, stamp, z = 0, None, None
+
+    def __enter__(self):
+        KeepOpen.depth += 1
+        return self
+
+    def __exit__(self, *_exc):
+        KeepOpen.depth -= 1
+        if not KeepOpen.depth:
+            self.close()
+
+    @staticmethod
+    def close():
+        """Before the archive is deleted: Windows does not delete an open file."""
+        z, KeepOpen.z, KeepOpen.stamp = KeepOpen.z, None, None
+        if z:
+            z.close()
+
+    @staticmethod
+    def get(path):
+        st = os.stat(path)
+        stamp = path, st.st_size, st.st_mtime_ns
+        if KeepOpen.stamp != stamp:
+            KeepOpen.close()
+            KeepOpen.z, KeepOpen.stamp = zipfile.ZipFile(path), stamp
+        return KeepOpen.z
+
+
 def read_member(path, member):
     """(name, bytes) of a book; member is its name inside a ZIP archive, or ''."""
     if not member:
         with open(path, "rb") as f:
             return os.path.basename(path), f.read()
+    if KeepOpen.depth:
+        return _read_member(KeepOpen.get(path), member)
     with zipfile.ZipFile(path) as z:
-        info = z.getinfo(member)
-        if info.file_size > MAX_SIZE:
-            raise BookError(N_("the file is too large"))
-        return member_name(info), z.read(info)
+        return _read_member(z, member)
+
+
+def _read_member(z, member):
+    info = z.getinfo(member)
+    if info.file_size > MAX_SIZE:
+        raise BookError(N_("the file is too large"))
+    return member_name(info), z.read(info)
 
 
 def facts(path, member, name=None, data=None):
@@ -82,23 +121,24 @@ def facts(path, member, name=None, data=None):
 
 
 def open_file(path, texts=True):
-    """Yield (member, name, data or error text) for every book in a file."""
-    if is_backup(path):
-        return
-    if os.path.getsize(path) > MAX_SIZE:
-        yield "", os.path.basename(path), N_("the file is too large")
-        return
-    name, data = read_member(path, "")
+    """Yield (member, name, data or error text) for every book in a file. Of an archive only one book at a time is in
+    the memory, so its own size does not matter."""
+    name = os.path.basename(path)
     single = dlbook.is_dlbook(name)
     if not single and not name.lower().endswith(".zip"):
-        yield "", name, data
+        yield ("", name, N_("the file is too large")) if os.path.getsize(path) > MAX_SIZE else (
+            ("",) + read_member(path, ""))
         return
     try:
-        z = zipfile.ZipFile(_bytes_io(data))
+        z = zipfile.ZipFile(path)
+    except OSError:
+        raise
     except DAMAGED as e:
         yield "", name, "damaged file: %s" % e
         return
     with z:
+        if BACKUP in z.NameToInfo:
+            return
         try:
             found = [z.getinfo(dlbook.member(z))] if single else _members(z, texts)
         except BookError as e:
@@ -109,9 +149,16 @@ def open_file(path, texts=True):
             try:
                 if info.file_size > MAX_SIZE:
                     raise BookError(N_("the file is too large"))
-                yield info.filename, shown, z.read(info)
+                data = z.read(info)
             except Exception as e:          # zlib, encryption, unknown compression...
-                yield info.filename, shown, str(e) or type(e).__name__
+                data = str(e) or type(e).__name__
+            yield info.filename, shown, data
+
+
+def count_books(path):
+    """How many books are in an archive."""
+    with zipfile.ZipFile(path) as z:
+        return len(_members(z, True))
 
 
 class Scanner:
@@ -131,6 +178,7 @@ class Scanner:
         self.last_id = None
         self.books = []
         self.complete = False
+        self.by_hand = False        # add_file(): a book that is known already is reported too
 
     # ---------------------------------------------------------- folders
     def run(self, folders=None):
@@ -141,7 +189,7 @@ class Scanner:
             if not os.path.isdir(folder["path"]):
                 self.problems.append((folder["path"], N_("the folder is not available")))
                 continue
-            for base, dirs, names in os.walk(folder["path"]):
+            for base, dirs, names in os.walk(folder["path"], onerror=self._no_folder):
                 dirs[:] = sorted(d for d in dirs if not d.startswith("."))
                 for n in sorted(names):
                     p = os.path.join(base, n)
@@ -154,14 +202,18 @@ class Scanner:
         try:
             for path, texts in files:
                 yield path
-                self._file(path, texts)
+                yield from self._file(path, texts)
                 self.done += 1
-                if self.done % 200 == 0:
-                    self.lib.db.commit()
+                self.lib.tick()
             self._check_missing()
             self.complete = True
         finally:
-            self.lib.db.commit()
+            self.lib.commit()
+            if self.books:
+                config.flush_disk()
+
+    def _no_folder(self, e):
+        self.problems.append((e.filename, e.strerror or str(e)))
 
     def _load_known(self):
         db = self.lib.db
@@ -177,7 +229,9 @@ class Scanner:
         for path, member, size, mtime, sha, book in db.execute("SELECT * FROM locations"):
             if not again or not member:
                 self.stamps.setdefault(path, set()).add((size, mtime))
-            self.where[path, member] = (sha, book)
+            self.where[path, member] = (sha, book, (size, mtime))
+        for path, in db.execute("SELECT path FROM unfinished"):
+            self.stamps[path] = None        # the program was closed in the middle of this archive
         self.removed_shas = {f["sha256"] for rec in removed for f in rec["files"]}
         for rec in removed:
             for _f, loc in locations(rec):
@@ -186,58 +240,80 @@ class Scanner:
                          for p, s, m, why in db.execute("SELECT * FROM rejected")}
         self.read_paths = {}
 
-    def _file(self, path, texts):
+    def _file(self, path, texts, again=False):
+        """Yields the path and the name of every book of an archive but the first, to show the progress.
+        again: read the file even if it has not changed."""
+        db = self.lib.db
         try:
             st = os.stat(path)
         except OSError as e:
             self.problems.append((path, e.strerror or str(e)))
             return
+        if not stat.S_ISREG(st.st_mode):
+            return                          # a pipe or a device: reading it may never end
         stamp, key = (st.st_size, st.st_mtime_ns), enc(path)
         old = self.rejected.get(key)
-        if old and old[0] == stamp:
+        if old and old[0] == stamp and not again:
             self.problems.extend((path + m, why) for m, why in old[1])
             return
-        if not old and (self.stamps.get(key) == {stamp} or (
+        if not old and not again and (self.stamps.get(key) == {stamp} or (
                 key not in self.stamps and (key, stamp) in self.removed_stamps)):
             return
         bad, members, pending, retry = [], set(), False, False
+        found = open_file(path, texts)
         try:
-            for member, name, data in open_file(path, texts):
-                members.add(enc(member))
-                suffix = ": " + name if member else ""
-                if isinstance(data, str):
-                    bad.append((suffix, data))
-                    continue
+            book, after = next(found, None), next(found, None)
+        except OSError as e:
+            self.problems.append((path, e.strerror or str(e)))
+            return
+        if after:       # written before the first card: if the program is closed now, the next scan goes on here
+            db.execute("INSERT OR REPLACE INTO unfinished VALUES (?)", (key,))
+            self.lib.commit()
+        while book:
+            member, name, data = book
+            if members:
+                yield path + ": " + name
+            members.add(enc(member))
+            suffix = ": " + name if member else ""
+            if isinstance(data, str):
+                bad.append((suffix, data))
+            else:
                 try:
                     pending |= self._book(path, member, name, data, stamp)
                 except BookError as e:
                     bad.append((suffix, str(e)))
                     retry |= bool(registry.format_for(name))    # the author of the plugin may mend it
-        except OSError as e:
-            self.problems.append((path, e.strerror or str(e)))
-            return
+            self.lib.tick()
+            book, after = after, next(found, None) if after else None
         self.read_paths[key] = members
         self.problems.extend((path + m, why) for m, why in bad)
-        self.lib.db.execute("DELETE FROM rejected WHERE path = ?", (key,))
+        db.execute("DELETE FROM unfinished WHERE path = ?", (key,))
+        db.execute("DELETE FROM rejected WHERE path = ?", (key,))
         if retry:
             stamp = 0, 0                    # never matches: the file is read at every scan
-        if not pending and (bad or not self.lib.db.execute(
-                "SELECT 1 FROM locations WHERE path = ?", (key,)).fetchone()):
-            self.lib.db.execute("INSERT INTO rejected VALUES (?, ?, ?, ?)",
-                                (key,) + stamp + (json.dumps([[_plain(m), _plain(w)] for m, w in bad]),))
+        if not pending and (bad or not db.execute("SELECT 1 FROM locations WHERE path = ?", (key,)).fetchone()):
+            db.execute("INSERT INTO rejected VALUES (?, ?, ?, ?)",
+                       (key,) + stamp + (json.dumps([[_plain(m), _plain(w)] for m, w in bad]),))
 
     def _book(self, path, member, name, data, stamp):
         """Returns True if the contents changed and the user has to decide."""
         sha = sha256(data)
         loc = location(path, member, *stamp)
-        old_sha, old_book = self.where.get((enc(path), enc(member)), (None, None))
+        old_sha, old_book, old_stamp = self.where.get((enc(path), enc(member)), (None, None, None))
         owner = self.lib.find_sha(sha)
+        if owner and (old_sha, old_book, old_stamp) == (sha, owner, stamp) and not self.by_hand:
+            return False                    # nothing new: the rest of the archive had to be read
         card = dlbook.card(path) if dlbook.is_dlbook(path) else None
         if sha in self.removed_shas and not owner:
             return False                    # the user took this book out of the library
         info = None
         if not owner:
-            info = facts(path, member, name, data)
+            try:
+                info = facts(path, member, name, data)
+            except BookError:
+                raise
+            except Exception as e:          # one strange file must not stop the scan of all the others
+                raise BookError("%s: %s" % (type(e).__name__, e))
         if old_book and old_sha != sha:
             rec = self.lib.get(old_book)
             if rec is not None:
@@ -296,9 +372,8 @@ class Scanner:
                                   if (enc(x["path"]), enc(x["member"])) not in gone
                                   or (x["path"], x["member"]) in waiting]
             self.lib.save(rec, durable=False, commit=False, missing=False)
-        self.lib.db.execute("UPDATE books SET missing = 0")
-        lost = [(b,) for b, in self.lib.db.execute("SELECT id FROM books").fetchall() if b not in alive]
-        self.lib.db.executemany("UPDATE books SET missing = 1 WHERE id = ?", lost)
+        lost = [b for b, in self.lib.db.execute("SELECT id FROM books").fetchall() if b not in alive]
+        self.lib.mark_missing(lost)
         self.missing = len(lost)
 
     def resolve(self, change, keep):
@@ -319,25 +394,16 @@ class Scanner:
         """Add the books of one file the user pointed at. A removed book comes back."""
         path = os.path.abspath(path)
         self._load_known()
-        self.removed_shas = set()
-        st = os.stat(path)
+        self.removed_shas, self.by_hand = set(), True
+        os.stat(path)                       # a missing file is an error for the caller
         if not wanted(path):
             raise BookError(N_("this format is not supported yet"))
         if is_backup(path):
             raise BookError(N_("this is a backup of a library: Library, Restore from a backup"))
-        found = False
-        for member, name, data in open_file(path):
-            found = True
-            shown = path + (": " + name if member else "")
-            if isinstance(data, str):
-                self.problems.append((shown, data))
-                continue
-            try:
-                self._book(path, member, name, data, (st.st_size, st.st_mtime_ns))
-            except BookError as e:
-                self.problems.append((shown, str(e)))
-        self.lib.db.commit()
-        if not found:
+        for _name in self._file(path, True, again=True):
+            pass
+        self.lib.commit()
+        if path not in [p[:len(path)] for p, _why in self.problems] and not self.read_paths.get(enc(path)):
             self.problems.append((path, N_("no book inside the archive")))
 
 

@@ -20,6 +20,7 @@ LISTS = ("authors", "genres", "tags")
 LONG = ("note", "annotation")
 THE_BOOK = ("title", "authors", "series", "number", "year", "lang", "publisher", "isbn", "genres")
 MINE = ("status", "rating", "tags", "note")
+SHOWN_TITLES = 100
 TWO_COLUMNS, THREE_COLUMNS = 90, 170        # screen widths
 
 
@@ -55,14 +56,31 @@ class Card:
         self.app = app
         self.ui = app.ui
         self.ids = ids
-        self.recs = []
         self.field = "title"
         self.top = 0
         self.follow = True          # scroll to the selected field at the next drawing
 
     def load(self):
-        self.recs = [r for r in (self.app.lib.get(i) for i in self.ids) if r]
-        return bool(self.recs)
+        return self.take(map(self.app.lib.get, self.ids))
+
+    def take(self, recs):
+        """Of many books only what the window shows is kept: there may be tens of thousands."""
+        self.rec, self.count, self.titles, self.edited, self.values = None, 0, [], set(), {}
+        for n, rec in enumerate(recs):
+            if n and n % 1000 == 0:
+                self.app.show_busy(_("Reading: %d of %d") % (n, len(self.ids)))
+            if rec is None:
+                continue
+            self.count += 1
+            self.rec = self.rec or rec
+            self.edited.update(rec["edits"])
+            if n < SHOWN_TITLES:
+                self.titles.append(library.value(rec, "title"))
+            for f, _name in FIELDS:             # the common value, or None if they differ
+                if self.values.get(f, "") is not None:
+                    text = shown(rec, f)
+                    self.values[f] = text if self.values.get(f, text) == text else None
+        return self.count > 0
 
     def run(self):
         """Return "read" if the user wants to read the book, ("filter", query) after a click on a value
@@ -85,10 +103,10 @@ class Card:
                     continue
                 if k == "Del":
                     self.revert()
-                elif k in ("F3", "r") and len(self.recs) == 1:
+                elif k in ("F3", "r") and self.count == 1:
                     return "read"
-                elif k in ("F5", "c") and len(self.recs) == 1:
-                    self.app.show_cover(self.recs[0])
+                elif k in ("F5", "c") and self.count == 1:
+                    self.app.show_cover(self.rec)
                 elif k in ("F7", "C-d"):
                     self.app.find_online(self.ids)
                     self.load()
@@ -99,7 +117,7 @@ class Card:
                 elif k == "C-p" or k == "Enter" and self._no_opinion():
                     self._ai(aidialogs.Asker(self.app, self.ids).ask())
                 elif k == "Enter" and self.field == "ai":
-                    aidialogs.show(self.app, self.recs[0])
+                    aidialogs.show(self.app, self.rec)
                 elif k == "C-v":
                     self._ai(aidialogs.Asker(self.app, self.ids).answer())
                 elif isinstance(k, tuple) and k[0] == "Paste" and ai.looks_like_answer(k[1]):
@@ -161,7 +179,7 @@ class Card:
         """The filter of the selected field; if it has several values, the user chooses one."""
         if not self._common(self.field)[1]:
             return None
-        found = [(t, q) for t, q in links(self.recs[0], self.field) if q]
+        found = [(t, q) for t, q in links(self.rec, self.field) if q]
         if len(found) < 2:
             return found[0][1] if found else None
         i = self.ui.choose(_("Show the books with"), [t for t, _q in found])
@@ -170,8 +188,8 @@ class Card:
     # ---------------------------------------------------------- editing
     def _common(self, field):
         """(value as text, is it the same in all the books)."""
-        vals = {shown(r, field) for r in self.recs}
-        return (vals.pop(), True) if len(vals) == 1 else ("", False)
+        text = self.values[field]
+        return ("", False) if text is None else (text, True)
 
     def _ai(self, changed):
         self.load()
@@ -180,16 +198,16 @@ class Card:
             self.ui.message(_("AI opinion"), _("The answer was about another book. It is saved in its card."))
 
     def _no_opinion(self):
-        return self.field == "ai" and not (len(self.recs) == 1 and ai.of_record(self.recs[0]))
+        return self.field == "ai" and not (self.count == 1 and ai.of_record(self.rec))
 
     def edit(self):
         field, label = self.field, dict(FIELDS)[self.field]
         text, _same = self._common(field)
         label = _(label)
         if field == "status":
-            new = self.app.ask_status(library.value(self.recs[0], "status"))
+            new = self.app.ask_status(library.value(self.rec, "status"))
         elif field == "rating":
-            new = self.app.ask_rating(library.value(self.recs[0], "rating") or 0)
+            new = self.app.ask_rating(library.value(self.rec, "rating") or 0)
         elif field in LONG:
             new = self.ui.edit_text(label, text)
             new = new.strip() if new is not None else None
@@ -198,8 +216,8 @@ class Card:
             new = self.ui.prompt(label, hint, text, width=66)
             if new is not None:
                 new = split_list(new) if field in LISTS else " ".join(new.split())
-        if new is None or (len(self.recs) > 1 and new in ("", [])
-                           and not self.ui.confirm(label, _("Clear this field in %d books?") % len(self.recs))):
+        if new is None or (self.count > 1 and new in ("", [])
+                           and not self.ui.confirm(label, _("Clear this field in %d books?") % self.count)):
             return
         if field == "title" and not new:
             return self.revert()
@@ -209,18 +227,16 @@ class Card:
         """Back to what the book file says."""
         field = self.field
         if field == "ai":
-            if any(map(ai.of_record, self.recs)) and self.ui.confirm(
+            if self.values["ai"] != "" and self.ui.confirm(
                     _("AI opinion"), _("Remove the opinion of the AI from the card?"), default=1, cancel=False):
                 self._change(lambda rec: rec.pop("assessment", None))
             return
-        if any(field in r["edits"] for r in self.recs):
+        if field in self.edited:
             self._change(lambda rec: rec["edits"].pop(field, None))
 
     def _change(self, fn):
-        for rec in self.recs:
-            self.app.lib.update(rec["id"], fn)
+        self.app.change_many(self.ids, fn)
         self.load()
-        self.app.reload()
 
     # ---------------------------------------------------------- the boxes
     def _box(self, title, rows, w, field=None):
@@ -243,7 +259,7 @@ class Card:
             return layout.paragraphs(_("<different>"), width, LABEL)
         if field in LONG or field == "title":
             return layout.paragraphs(text or "-", width, LABEL if not text else layout.HEAD if field == "title" else "text")
-        found = links(self.recs[0], field)
+        found = links(self.rec, field)
         return layout.flow(found, width) if found else [[(0, "-", LABEL, None)]]
 
     def _fields(self, fields, w):
@@ -255,11 +271,11 @@ class Card:
             name = clip(names[f], room - 1)[0]
             lines = layout.labelled(name, self._value(f, w - 2 - room), room)
             lines = layout.shift(lines, 2)
-            if any(f in r["edits"] for r in self.recs):
+            if f in self.edited:
                 lines[0].insert(0, (0, "*", layout.HEAD, None))
             rows += [(l, f) for l in lines]
-            if f == "status" and len(self.recs) == 1 and self.recs[0].get("opened"):
-                rec = self.recs[0]
+            if f == "status" and self.count == 1 and self.rec.get("opened"):
+                rec = self.rec
                 done = library.percent(rec)
                 text = "%s %d%%, %s" % (layout.bar(int(done), 100, 10), done, rec["opened"][:10])
                 rows += [(l, None) for l in layout.shift(layout.labelled(
@@ -267,7 +283,7 @@ class Card:
         return rows
 
     def _files(self, w):
-        rec = self.recs[0]
+        rec = self.rec
         out = []
         for f in rec["files"]:
             info = [(f.get("type", "").upper(), next((q for _t, q in links(rec, "format")), None)
@@ -290,7 +306,7 @@ class Card:
             widths = [room * 2 // 5, room - room * 2 // 5]
         else:
             widths = [room * 3 // 10, room * 3 // 10, room - 2 * (room * 3 // 10)]
-        first, last, one = widths[0] - 4, widths[-1] - 4, len(self.recs) == 1
+        first, last, one = widths[0] - 4, widths[-1] - 4, self.count == 1
         middle = widths[-2 if n == 3 else -1] - 4
 
         text, same = self._common("annotation")
@@ -299,7 +315,7 @@ class Card:
         else:
             lines = layout.paragraphs(_("Enter - write it, F7 - look for it online"), middle, LABEL)
         about = self._box(self._mark("annotation") + _("Annotation"), [(l, None) for l in lines], middle + 4, "annotation")
-        opinion = ai.of_record(self.recs[0]) if one else {}
+        opinion = ai.of_record(self.rec) if one else {}
         if opinion:
             lines = layout.assessment(opinion, last)
         else:
@@ -309,11 +325,12 @@ class Card:
         opinion = self._box(_("AI opinion"), [(l, None) for l in lines], last + 4, "ai")
         book = self._box(_("The book"), self._fields(THE_BOOK, first), first + 4)
         mine = self._box(_("My notes"), self._fields(MINE, first), first + 4)
+        more = self.count - len(self.titles)
         if one:
             files = self._box(_("File"), [(l, None) for l in self._files(first)], first + 4)
         else:
-            files = self._box(_("Books"), [(l, None) for r in self.recs for l in layout.items(
-                [library.value(r, "title")], first)], first + 4)
+            files = self._box(_("Books"), [(l, None) for l in layout.items(
+                self.titles, first) + (layout.paragraphs(_("and %d more") % more, first, LABEL) if more else [])], first + 4)
         columns = {1: [book + mine + about + opinion + files], 2: [book + mine + files, about + opinion],
                    3: [book + mine + files, about, opinion]}[n]
         out, x = [], 1
@@ -323,7 +340,7 @@ class Card:
         return out
 
     def _mark(self, field):
-        return "* " if any(field in r["edits"] for r in self.recs) else ""
+        return "* " if field in self.edited else ""
 
     # ---------------------------------------------------------- drawing
     def draw(self):
@@ -362,16 +379,16 @@ class Card:
         if total > self.rows:
             ui._scrollbar(1, W - 1, self.rows, self.top, total)
         ui.fill(0, 0, W, p["status"])
-        title = _("Book card") if len(self.recs) == 1 else _("Card: %d books") % len(self.recs)
+        title = _("Book card") if self.count == 1 else _("Card: %d books") % self.count
         used = ui.put(0, 1, title, p["status_hi"], W - 2)
         note = _("* edited by you")
-        if any(r["edits"] for r in self.recs) and used + display_width(note) + 4 <= W:
+        if self.edited and used + display_width(note) + 4 <= W:
             ui.put(0, W - display_width(note) - 1, note, p["status"])
         self._draw_keys(H - 1, W)
 
     def _draw_keys(self, y, W):
         """The line with keys; they can be clicked too."""
-        one = len(self.recs) == 1
+        one = self.count == 1
         keys = [("Esc", _("Back"), "Esc"), ("Enter", _("Edit"), "Enter"), ("F", _("Filter"), "f")]
         keys += [("F3", _("Read it"), "F3")] if one else []
         keys += [("^P", _("Ask AI"), "C-p"), ("^V", _("Answer"), "C-v"), ("F7", _("Online"), "F7")]

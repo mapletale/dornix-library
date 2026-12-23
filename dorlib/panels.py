@@ -22,14 +22,22 @@ class Browser:
     def __init__(self, app):
         self.app = app
         self.open = {"virtual", "tags", "genres"}
+        self.books = None           # what is not counted yet
         self.data = {}
         self.virtual = {}           # name -> number of books
         self.rows = []              # (group, value or None for the heading, text, count, query)
         self.sel = 0
         self.top = 0
+        self.y, self.h, self.w = 1, 1, 0        # its place on the screen, after the first drawing
 
     def load(self, books):
-        """Count the values again for the books of the open library."""
+        """The books of the open library have changed. They are counted when the panel is on the screen."""
+        self.books = books
+
+    def _count(self):
+        if self.books is None:
+            return
+        books, self.books = self.books, None
         self.data = library.categories(books)
         self.virtual = {v["name"]: len(library.filter_rows(self.app.all, v["query"])) for v in self.app.lib.virtual}
         self._build()
@@ -60,6 +68,7 @@ class Browser:
         return value.upper() if group == "format" else value
 
     def draw(self, y, h, w, focused):
+        self._count()
         ui, p = self.app.ui, self.app.pal
         self.y, self.h, self.w = y, h, w
         self.top = max(self.sel - h + 1, min(self.top, self.sel, max(0, len(self.rows) - h)))
@@ -98,6 +107,7 @@ class Browser:
 
     def handle(self, k):
         """Return True if the key is used here."""
+        self._count()
         last = len(self.rows) - 1
         moves = {"Up": self.sel - 1, "Down": self.sel + 1, "PgUp": self.sel - self.h,
                  "PgDn": self.sel + self.h, "Home": 0, "End": last}
@@ -116,6 +126,7 @@ class Browser:
         return True
 
     def click(self, my):
+        self._count()
         j = self.top + my - self.y
         if j < len(self.rows):
             self.sel = j
@@ -133,6 +144,7 @@ class Details:
         self.sel = None             # number of the link under the keyboard; None - the button
         self.links = []             # [(query, line of the scrolled part or None)]
         self.hits = []              # [(y, x, line)] on the screen
+        self.button_y = None
         self.room = 1
 
     def _parts(self, rec, w, h):

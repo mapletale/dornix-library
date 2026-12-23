@@ -27,6 +27,12 @@ def N_(s):
 
 
 RU = {
+    'Facts from the file again': 'Сведения из файла заново',
+    'Stop? What is already changed stays changed.': 'Остановить? Что уже изменено, останется изменённым.',
+    'another copy of the program is busy with the library; wait until it has finished and try again': 'с библиотекой сейчас работает другая копия программы; подождите, пока она закончит, и повторите',
+    'Changing the cards': 'Изменение карточек',
+    'Cards that cannot be read: %d. Help, About lists them': 'Карточек, которые не читаются: %d. Список: Справка, О программе',
+    'and %d more': 'и ещё %d',
     '* edited by you': '* изменено вами',
     'Answer': 'Ответ',
     'As in the file': 'Как в файле',
@@ -711,6 +717,12 @@ RU = {
 }
 
 FR = {
+    'Facts from the file again': 'Relire les données du fichier',
+    'Stop? What is already changed stays changed.': 'Arrêter ? Ce qui est déjà modifié le reste.',
+    'another copy of the program is busy with the library; wait until it has finished and try again': "une autre copie du programme utilise la bibliothèque ; attendez qu'elle ait fini et recommencez",
+    'Changing the cards': 'Modification des fiches',
+    'Cards that cannot be read: %d. Help, About lists them': 'Fiches illisibles : %d. Liste : Aide, À propos',
+    'and %d more': 'et %d de plus',
     '* edited by you': '* modifié par vous',
     'Answer': 'Réponse',
     'As in the file': 'Comme dans le fichier',

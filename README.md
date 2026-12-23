@@ -55,6 +55,9 @@ on Windows.
 - **Scanning** of folders with subfolders. The next scan reads only new and changed files.
   Damaged files do not stop it: they are listed at the end. DRM-protected books are listed with a
   `!` mark; the protection is not circumvented.
+- **Large libraries:** tens of thousands of books are fine. With 50,000 books the program starts in about a second and
+  filters as you type. An archive may be larger than the memory: one book of it is read at a time. Long work shows a bar
+  and stops with Esc; if the program was closed in the middle, the next scan goes on from there.
 - **The list** with author, title, series, format, percent read, status and rating. Type to filter,
   press F5 or click a column title to sort.
 - **Search language:** `tolstoy war`, `"war and peace"`, `tag:history`, `rating:>=4`, `year:1860..1870`,
@@ -143,7 +146,8 @@ F1 shows the full list.
 
 Set `DORLIB_DATA` to keep the library in another folder. Each book has one JSON file in `books/`:
 that is all you need to synchronize the cards; highlights, comments and bookmarks are in it too. `index.sqlite` is only a fast index of these files; it
-can be deleted at any time and is built again. Virtual libraries are in `library.json`.
+can be deleted at any time and is built again. A card with a mistake does not stop the program: wrong values are left
+out, and cards that cannot be read at all are listed in Help, About. Virtual libraries are in `library.json`.
 
 "Remove from the library" keeps the file on the disk, and the card can be returned from
 Library, Removed books. Files are deleted only after a question: by Book, Delete the file from disk, and after new books

@@ -28,10 +28,10 @@ def clip(s, w):
     out = []
     cur = 0
     for ch in s:
-        cw = char_width(ch) if ch >= " " else 1
+        cw = char_width(ch) if ch >= " " and ch != "\x7f" else 1
         if cur + cw > w:
             break
-        out.append(ch if " " <= ch < "\ud800" or ch > "\udfff" else "?")
+        out.append(ch if " " <= ch < "\x7f" or "\x9f" < ch < "\ud800" or ch > "\udfff" else "?")
         cur += cw
     return "".join(out), cur
 
@@ -313,26 +313,27 @@ class UI:
         query = ""
         top = 0
         sel = max(0, min(selected, len(items) - 1))
+        # there may be tens of thousands of lines: what can be counted once is counted before the loop
+        texts = [(it[0] if isinstance(it, tuple) else it) for it in items]
+        widest = width or max([display_width(t) for t in texts] + [
+            display_width(title) + 4, 24, display_width(hint or "") - 2]) + 6
+        folded = [fold(t) for t in texts] if filterable else []
+        vis, shown = range(len(items)), ""
         while True:
-            if filterable and query:
-                vis = [i for i, it in enumerate(items)
-                       if fold(query) in fold(it[0] if isinstance(it, tuple) else it)]
-            else:
-                vis = list(range(len(items)))
+            if filterable and query != shown:
+                word, shown = fold(query), query
+                vis = [i for i, t in enumerate(folded) if word in t]
             if sel not in vis:
                 sel = vis[0] if vis else -1
             H, W = self.size()
-            texts = [(it[0] if isinstance(it, tuple) else it) for it in items]
-            w = width or max([display_width(t) for t in texts] + [
-                display_width(title) + 4, 24, display_width(hint or "") - 2]) + 6
-            w = min(w, W - 4)
+            w = min(widest, W - 4)
             extra = 1 if (filterable or hint) else 0
             h = min(len(vis), H - 6 - extra) + 2 + extra
             h = max(h, 3 + extra)
             self.background()
             y, x, h, w = self.centered_box(h, w)
             self.frame(y, x, h, w, title)
-            rows = h - 2 - extra
+            rows = max(1, h - 2 - extra)
             idx = vis.index(sel) if sel in vis else 0
             if idx < top:
                 top = idx
@@ -439,7 +440,7 @@ class UI:
             self.background()
             y, x, h, w = self.centered_box(h, w)
             self.frame(y, x, h, w, title)
-            n = h - 3
+            n = max(1, h - 3)
             top = max(sel - n + 1, min(top, sel))
             for row, i in enumerate(vis[top:top + n]):
                 mark, text = items[i] if i >= 0 else ("+", _("New: %s") % word)
@@ -647,7 +648,7 @@ class UI:
             if beside is not None and H >= 14:
                 y = beside + 1 if below else max(0, beside - h)
             self.frame(y, x, h, w, title)
-            rows = h - 2
+            rows = max(1, h - 2)
             top = max(0, min(top, len(lines) - rows))
             for i in range(rows):
                 if top + i < len(lines):
@@ -730,7 +731,7 @@ class UI:
             nw = self.put(y + 2, x + 2, _("Name:"), self.pal["dialog"]) + 1
             cur = edit.draw(self, y + 2, x + 2 + nw, w - 4 - nw, self.pal["input_focus"], True)
             self.hline(y + 3, x, w)
-            rows = h - 6
+            rows = max(1, h - 6)
             if sel < top:
                 top = sel
             if sel >= top + rows:

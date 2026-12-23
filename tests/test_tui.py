@@ -701,7 +701,7 @@ def test_card_at_every_width(tmp_path):
         "strengths": ["s " * 90], "weaknesses": ["w" * 90], "similar": [{"title": "t" * 99}]}))
     c = card.Card(SimpleNamespace(ui=None, pal=SimpleNamespace(border=BORDERS["single"]), lib=lib), [rec["id"]])
     for recs in ([rec], [rec, dict(rec, tags=[], note="")]):
-        c.recs = recs
+        c.take(recs)
         for W in list(range(24, 200, 7)) + [89, 90, 169, 170]:
             columns = c._boxes(W)
             assert max(x + w for x, w, _rows in columns) <= W - 1
@@ -1236,4 +1236,85 @@ def test_backup_and_restore_windows(term, tmp_path, books_dir):
     t = term(archive)                               # a backup is not a book
     t.wait_for("this is a backup of a library")
     t.keys(ENTER)
+    t.quit()
+
+
+# ---------------------------------------------------------------- reliability
+def test_many_marked_books(term, tmp_path):
+    """Hundreds of books at once: a window with a bar, tags for all of them, their common card."""
+    d = tmp_path / "books"
+    d.mkdir()
+    for i in range(130):
+        (d / ("%d.fb2" % i)).write_bytes(fb2("Book %03d" % i))
+    t = term(d, rows=30, cols=120)
+    t.wait_for("New books: 130")
+    t.keys(ENTER, "\x01")
+    t.wait_for("Marked: 130")
+    t.keys("\x14")
+    t.wait_for("Tags: 130 books")
+    t.keys("fresh", ENTER)
+    t.wait_for("\u221a  fresh")
+    t.keys(ESC)
+    t.wait_for("fresh  ")
+    t.keys(F7)
+    t.wait_for("No rating")
+    t.keys(DOWN + DOWN + ENTER)
+    t.keys(F4)
+    t.wait_for("Card: 130 books")
+    t.wait_for("fresh")
+    t.keys(*["\x1b[6~"] * 5)
+    t.wait_for("and 30 more")
+    t.keys(ESC, F8)
+    t.wait_for("Marked: 130")
+    t.keys(ENTER)
+    t.wait_for("The library is empty")
+    t.quit()
+    removed = list((tmp_path / "data" / "dorlib" / "removed").iterdir())
+    recs = [json.loads(p.read_text(encoding="utf-8")) for p in removed]
+    assert len(recs) == 130 and all((r["tags"], r["rating"]) == (["fresh"], 2) for r in recs)
+
+
+def test_tiny_window_and_resizing(term, tmp_path, books_dir):
+    """Lists, menus and clicks when nothing or almost nothing fits."""
+    t = start_scanned(term, books_dir, rows=30, cols=100)
+    t.keys(ENTER, ESC)
+
+    def resize(rows, cols):
+        t.screen.resize(rows, cols)
+        fcntl.ioctl(t.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+        t.pump(0.3)
+    t.keys(F10, *[UP] * 3)
+    for size in ((8, 40), (30, 100), (6, 30), (40, 120), (4, 18), (30, 100)):
+        resize(*size)
+        t.keys(END)
+        resize(30, 100)
+    t.wait_for("Exit")
+    t.keys(ESC)
+    for size in ((8, 40), (6, 24), (4, 18)):
+        resize(*size)
+        t.keys(F5, "\x1b[5~", "\x1b[6~", END, ESC)
+        t.click("\x1b[M  !!", "\x1b[M #!!")
+        t.pump(0.3)
+        t.keys("\t", "\t", ESC, ESC)
+    resize(30, 100)
+    t.wait_for("Library")
+    t.quit()
+    log = tmp_path / "cfg" / "dorlib" / "plugins.log"
+    assert not log.exists() or "Traceback" not in log.read_text(encoding="utf-8")
+
+
+def test_two_tabs_at_once(term, tmp_path, books_dir):
+    """Keys that came before the panel was drawn for the first time."""
+    t = start_scanned(term, books_dir, rows=24, cols=80)
+    t.keys(ENTER, ESC)
+    t.keys("\t\x1b[6~\x1b[5~\t\t")
+    t.quit()
+
+
+def test_a_card_that_cannot_be_read_is_reported(term, tmp_path):
+    cards = tmp_path / "data" / "dorlib" / "books"
+    cards.mkdir(parents=True)
+    (cards / "abc.json").write_text("{")
+    t = term()
+    t.wait_for("Cards that cannot be read: 1")
     t.quit()

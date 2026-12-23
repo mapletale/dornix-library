@@ -167,8 +167,16 @@ def _by_plugin(own, name, data, info):
     info["year"] = _year(info["year"])
 
 
+_CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f]+")
+
+
 def _tidy(info):
     """Remove what converters write when they know nothing."""
+    for f, v in info.items():
+        if isinstance(v, str):
+            info[f] = _CONTROL.sub(" ", v)
+        elif isinstance(v, list):
+            info[f] = [_CONTROL.sub(" ", x) for x in v]
     pairs = list(zip(info["authors"], info["sort"])) if len(info["sort"]) == len(info["authors"]) else [
         (a, "") for a in info["authors"]]
     info["authors"], info["sort"] = [], []
@@ -225,10 +233,8 @@ def _fb2(data, info):
     root, head = _fb2_head(data)
     if root is None:
         # broken XML: at least the title and the author, like the reader does
-        m = re.search(r"<book-title>(.*?)</book-title>", head, re.S)
-        info["title"] = clean(html.unescape(_TAG.sub("", m.group(1)))) if m else ""
-        m = re.search(r"<author>(.*?)</author>", head, re.S)
-        author = clean(html.unescape(_TAG.sub(" ", m.group(1)))) if m else ""
+        info["title"] = clean(html.unescape(_TAG.sub("", books.between(head, "<book-title>", "</book-title>"))))
+        author = clean(html.unescape(_TAG.sub(" ", books.between(head, "<author>", "</author>"))))
         info["authors"] = [author] if author else []
         return
     desc = _child(root, "description")

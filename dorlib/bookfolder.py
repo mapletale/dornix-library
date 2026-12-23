@@ -5,6 +5,7 @@ before the card learns about it, and compared once more before an original is de
 The module does not depend on curses.
 """
 
+import errno
 import os
 import re
 import unicodedata
@@ -18,6 +19,7 @@ from .i18n import N_
 _BAD = re.compile(r'[\\/:*?"<>|\x00-\x1f\x7f]')
 _RESERVED = re.compile(r"(?i)(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|\Z)")     # names Windows does not allow
 
+_NO_ROOM = [getattr(errno, n) for n in ("ENOSPC", "EROFS", "EDQUOT") if hasattr(errno, n)]
 UNREADABLE = (OSError, KeyError, BookError) + DAMAGED
 
 
@@ -120,10 +122,6 @@ def without_copy(lib, ids=None):
     return [i for i in ids if i in out] if ids is not None else list(out)
 
 
-def total_size(lib, ids):
-    return sum(f.get("size") or 0 for rec in map(lib.get, ids) if rec for f in rec["files"])
-
-
 class Copier:
     """for title, done, total in copier.run(): show progress. Stop iterating to cancel: what is copied stays.
 
@@ -132,21 +130,30 @@ class Copier:
     def __init__(self, lib, ids):
         self.lib, self.ids = lib, ids
         self.copied, self.failed = [], []
-        self.total = total_size(lib, ids)
+        self.total = lib.total_size(ids)
 
     def run(self):
-        done = 0
+        done = in_a_row = 0
         try:
-            for book_id in self.ids:
-                rec = self.lib.get(book_id)
-                if rec is None:
-                    continue
-                yield library.value(rec, "title"), done, self.total
-                if self._copy(rec):
-                    self.copied.append(book_id)
-                done += sum(f.get("size") or 0 for f in rec["files"])
+            with scan.KeepOpen():
+                for book_id in self.ids:
+                    rec = self.lib.get(book_id)
+                    if rec is None:
+                        continue
+                    yield library.value(rec, "title"), done, self.total
+                    try:
+                        if self._copy(rec):
+                            self.copied.append(book_id)
+                        in_a_row = 0
+                    except OSError as e:        # one book with a strange name must not stop the others
+                        in_a_row += 1
+                        if e.errno in _NO_ROOM or in_a_row == 10:
+                            raise
+                        self.failed.append((library.value(rec, "title"), e.strerror or str(e)))
+                    done += sum(f.get("size") or 0 for f in rec["files"])
+                    self.lib.tick()
         finally:
-            self.lib.db.commit()
+            self.lib.commit()
 
     def _copy(self, rec):
         new = False
@@ -233,16 +240,21 @@ class Originals:
 
     def delete(self):
         """for path, done, total in originals.delete(): ... Every file is compared with its copy first."""
-        for n, path in enumerate(self.paths):
-            yield path, n, len(self.paths)
-            try:
-                why = self._delete(path)
-            except UNREADABLE as e:
-                why = getattr(e, "strerror", None) or str(e)
-            if why:
-                self.failed.append((path, why))
-            else:
-                self.deleted += 1
+        try:
+            for n, path in enumerate(self.paths):
+                yield path, n, len(self.paths)
+                try:
+                    with scan.KeepOpen():
+                        why = self._delete(path)
+                except UNREADABLE as e:
+                    why = getattr(e, "strerror", None) or str(e)
+                if why:
+                    self.failed.append((path, why))
+                else:
+                    self.deleted += 1
+                self.lib.tick()
+        finally:
+            self.lib.commit()
 
     def _delete(self, path):
         recs = {}
@@ -262,12 +274,13 @@ class Originals:
                 and not self._only_books(path):
             return N_("the file is missing or has changed")
         for rec in recs.values():               # on the disk for sure before the original goes
-            self.lib.save(rec, missing=False)
+            self.lib.save(rec, commit=False, missing=False)
         if self.lib.is_own(path):
             return N_("the file is missing or has changed")
+        scan.KeepOpen.close()
         discard(path) if self.under else os.remove(path)
         for rec in recs.values():
             for f in rec["files"]:
                 f["locations"] = [x for x in f["locations"] if x["path"] != path]
-            self.lib.save(rec, durable=False, missing=False)
+            self.lib.save(rec, durable=False, commit=False, missing=False)
         return None
