@@ -299,17 +299,17 @@ USERS = ("note", "tags", "rating", "status", "edits", "position", "bookmarks", "
 
 def cards(root):
     """{sha256 of the file: what the user has written} from the disk, not from the index."""
-    out = {}
+    out, previous = {}, {}
     for folder in ("removed", "books"):
         d = root / "data" / folder
-        for p in d.iterdir() if d.is_dir() else ():
+        for p in sorted(d.iterdir()) if d.is_dir() else ():
             if p.suffix == ".json":
                 rec = json.loads(p.read_text(encoding="utf-8"))
                 own = json.dumps({k: rec.get(k) for k in USERS}, sort_keys=True)
                 for f in rec["files"]:
-                    for sha in [f["sha256"]] + (f.get("previous") or []):
-                        out[sha] = own
-    return out
+                    out[f["sha256"]] = own
+                    previous.update((sha, own) for sha in f.get("previous") or [])
+    return dict(previous, **out)            # an old version can be in the library as another book
 
 
 def contents(root):

@@ -863,12 +863,16 @@ class Library:
             self.tick()
 
     def _remove(self, book_id):
-        aside, rec, n = self.get(book_id, self.removed_dir), self.get(book_id), 2
-        if aside and rec and not {f["sha256"] for f in aside["files"]} & {f["sha256"] for f in rec["files"]}:
-            # another book was removed under this id: a card keeps its id when the contents of the file change
-            while os.path.exists(os.path.join(self.removed_dir, "%s-%d.json" % (book_id, n))):
-                n += 1
-            rec["id"] = "%s-%d" % (book_id, n)
+        rec, new_id, n = self.get(book_id), book_id, 2
+
+        def taken():
+            """Has another book been removed under this id? A card keeps its id when the contents of the file change."""
+            aside = self.get(new_id, self.removed_dir)
+            return aside and not {f["sha256"] for f in aside["files"]} & {f["sha256"] for f in rec["files"]}
+        while rec and taken():
+            new_id, n = "%s-%d" % (book_id, n), n + 1
+        if new_id != book_id:
+            rec["id"] = new_id
             config.write_atomic(os.path.join(self.removed_dir, rec["id"] + ".json"), config.dump_json(rec))
             os.remove(self._path(book_id))
         else:
