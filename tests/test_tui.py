@@ -96,7 +96,7 @@ class Term:
     def click(self, *events):
         """Mouse events come one by one: a press alone draws nothing."""
         for e in events:
-            os.write(self.fd, e.encode("utf-8"))
+            os.write(self.fd, e.encode("latin-1"))      # the old form of the events is bytes, not text
             self.pump(0.2)
 
     def text(self):
@@ -109,6 +109,12 @@ class Term:
                 return True
             self.pump(0.1)
         raise AssertionError("%r not on screen:\n%s" % (needle, self.text()))
+
+    def wait_gone(self, needle, timeout=5.0):
+        end = time.time() + timeout
+        while needle in self.text():
+            assert time.time() < end, "%r still on screen:\n%s" % (needle, self.text())
+            self.pump(0.1)
 
     def alive(self):
         self.pump(0.05)
@@ -402,6 +408,7 @@ def test_find_facts_online(term, tmp_path, books_dir):
     (plugins / "slow.py").write_text("import os, time\ndef search(query, fetch):\n"
                                      "    if os.path.exists(%r): time.sleep(60)\n" % str(hang))
     t = term(books_dir, cfg={"sources_off": ["Open Library", "FantLab"]})
+    t.wait_for("Scanning finished")
     t.keys(ENTER, ESC, '"the tale', "\x04")
     t.wait_for("to: slow, Test source.")
     t.keys(ENTER)
@@ -419,8 +426,11 @@ def test_find_facts_online(term, tmp_path, books_dir):
     t.keys("\x04")
     t.wait_for("slow: no answer", 10)
     t.keys(ESC)
+    t.wait_gone("slow: no answer")
     hang.unlink()
-    t.keys(ESC, "locked", "\x04")
+    t.keys(ESC)
+    t.wait_for("of 4")
+    t.keys("locked", "\x04")
     t.wait_for("Nothing was found")
     t.keys(ESC, ESC)
     t.quit()
@@ -529,6 +539,7 @@ def test_the_answer_of_an_ai_is_pasted_by_the_terminal(term, tmp_path, books_dir
 
 def test_tags_and_virtual_libraries(term, tmp_path, books_dir):
     t = term(books_dir, rows=36, cols=150)
+    t.wait_for("Scanning finished")
     t.keys(ENTER, ESC, "tale", "\x14", "to read", ENTER)
     t.wait_for("\u221a  to read")
     t.keys(ESC, ESC, "\x01", "\x14")
