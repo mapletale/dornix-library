@@ -3,6 +3,7 @@ the library must open, every card must be as it was before or as it was to be af
 
 import builtins
 import errno
+import gc
 import io
 import itertools
 import json
@@ -364,6 +365,7 @@ def ready(tmp_path_factory):
 
 
 def reset(source, root):
+    gc.collect()                            # Windows does not delete a file that a dead generator holds open
     shutil.rmtree(str(root), ignore_errors=True)
     shutil.copytree(source, str(root))      # copies the times too
 
@@ -413,9 +415,9 @@ def test_stopped_at_every_step(name, how, ready, tmp_path, monkeypatch):
             try:
                 work(lib, root)
             except Killed as e:
-                stopped = e
+                stopped = repr(e)[:60]         # not the error itself: it keeps files open
             except (OSError, library.LibraryError, backup.BackupError) as e:
-                stopped = e
+                stopped = repr(e)[:60]
                 if how != "killed" and lib:     # the program runs on after the message
                     m.undo()
                     lib.commit()
@@ -438,6 +440,6 @@ def test_stopped_at_every_step(name, how, ready, tmp_path, monkeypatch):
                 again.close()
             check(root, after, after, seen, books, name).close()
         except Exception as e:
-            problems.append((stop, disk.log[stop - 1:stop], repr(stopped)[:60], "%s: %s" % (type(e).__name__, str(e)[:120])))
+            problems.append((stop, disk.log[stop - 1:stop], stopped, "%s: %s" % (type(e).__name__, str(e)[:120])))
     assert not problems, "%d of %d: %s" % (len(problems), steps, "\n".join(
         str(p) for p in itertools.islice(problems, 12)))
