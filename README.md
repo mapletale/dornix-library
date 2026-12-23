@@ -7,7 +7,7 @@ A book library and reader for the terminal. It scans your folders, keeps an edit
 for every book and opens the book for reading, one page or a two-page spread.
 Tags, virtual libraries and a search language work much like in calibre, and calibre's own library
 folders are understood. It works offline, looks for facts online only when you ask, and never
-changes your book files.
+changes your book files. The whole library with the books goes into one backup file.
 
 ![The list of books](docs/list.png)
 
@@ -70,11 +70,18 @@ on Windows.
 - **Footnotes** open in a window (F), and U returns to the place before any jump.
 - **A book with its notes in one file:** Book, Pack with the notes makes a `.dlbook`. Added to a library on another
   computer, it brings the card, the notes and the comments along; notes that are already there are kept.
+- **The book folder:** new books are copied into one folder of the library (`Dornix Library` in your home folder, or any
+  other), sorted by author. When the copies are checked, the program offers to delete the originals. Files in a calibre
+  library and in archives with other files are never offered. You can refuse, and books stay where they are.
+- **Backup:** Library, Back up puts the books, cards, notes, virtual libraries, dictionaries, plugins and settings into one
+  ZIP file and reads it back to check it. Library, Restore from a backup brings everything back, here or on another computer.
 - **Files that move:** a book is recognized by the SHA-256 of its contents. Moved and renamed files
   keep their cards; identical files are shown once; a missing file is marked, and its card stays.
 - **Languages:** English, Russian and French (View, Language).
 
 ![Reading](docs/reader.png)
+
+![Books are copied, the originals can go](docs/originals.png)
 
 ![Translation of a word](docs/translation.png)
 
@@ -123,11 +130,20 @@ F1 shows the full list.
 | Settings | `~/.config/dorlib` | `%APPDATA%\dorlib` |
 
 Set `DORLIB_DATA` to keep the library in another folder. Each book has one JSON file in `books/`:
-that is all you need to copy or synchronize; highlights, comments and bookmarks are in it too. `index.sqlite` is only a fast index of these files; it
+that is all you need to synchronize the cards; highlights, comments and bookmarks are in it too. `index.sqlite` is only a fast index of these files; it
 can be deleted at any time and is built again. Virtual libraries are in `library.json`.
 
 "Remove from the library" keeps the file on the disk, and the card can be returned from
-Library, Removed books. Only Book, Delete the file from disk deletes a file, after a question.
+Library, Removed books. Files are deleted only after a question: by Book, Delete the file from disk, and after new books
+are copied into the book folder.
+
+The library's own copies of books are in `Dornix Library` in the home folder, or in `files/` of the library if `DORLIB_DATA`
+is set; Library, Book folder changes the place and takes the books along.
+
+A backup is an ordinary ZIP. The books are in `files/`, by author, so they can be taken out without the program; the cards
+are in `library/books/`. API keys and the options that a plugin marks as secret are not saved. Restoring replaces the
+cards, never deletes a book file, and first saves the present cards in `backups/` of the library. Plugins and
+dictionaries that are already installed stay as they are.
 
 A `.dlbook` file is an ordinary ZIP: the untouched file of the book in `book/`, `card.json` with the card and the
 notes, the cover, and `dlbook.json` with the version of the format. It does not hold the paths of your files.

@@ -34,8 +34,13 @@ ALT_X = "\x1bx"
 
 class Term:
     def __init__(self, tmp_path, args, rows=24, cols=80, lang="en", term="xterm-256color", cfg=None,
-                 script=None, debug="1"):
+                 script=None, debug="1", ask=False):
+        """ask: a new library asks about the book folder, as it does for a user."""
         self.rows, self.cols = rows, cols
+        library = tmp_path / "data" / "dorlib" / "library.json"
+        if not ask and not library.exists():
+            library.parent.mkdir(parents=True, exist_ok=True)
+            library.write_text('{"format": 1, "folders": [], "copy_books": false}')
         cfgdir = tmp_path / "cfg" / "dorlib"
         cfgdir.mkdir(parents=True, exist_ok=True)
         conf = {"language": lang, "mouse": True}
@@ -43,7 +48,7 @@ class Term:
         (cfgdir / "config.json").write_text(json.dumps(conf), encoding="utf-8")
         env = dict(os.environ, TERM=term, LANG="C.UTF-8", LC_ALL="C.UTF-8",
                    XDG_CONFIG_HOME=str(tmp_path / "cfg"), XDG_STATE_HOME=str(tmp_path / "state"),
-                   XDG_DATA_HOME=str(tmp_path / "data"), XDG_CACHE_HOME=str(tmp_path / "cache"), PYTHONPATH=ROOT, DORLIB_DEBUG=debug,
+                   XDG_DATA_HOME=str(tmp_path / "data"), XDG_CACHE_HOME=str(tmp_path / "cache"), HOME=str(tmp_path / "home"), PYTHONPATH=ROOT, DORLIB_DEBUG=debug,
                    ESCDELAY="25", COLUMNS="80", LINES="24")      # wrong on purpose
         env.pop("WAYLAND_DISPLAY", None)
         env.pop("DISPLAY", None)
@@ -866,4 +871,97 @@ def test_all_sources_switched_off(term, tmp_path, books_dir):
     t.keys(ESC)
     t.wait_for("to: FantLab.")
     t.keys(ESC)
+    t.quit()
+
+
+def test_books_are_copied_and_originals_deleted(term, tmp_path, books_dir):
+    own = tmp_path / "home" / "Dornix Library"
+    t = term(books_dir / "t.epub", ask=True)
+    t.wait_for("Copy them there, and the books you add later?")
+    t.wait_for("New books: 1")
+    t.keys(ENTER)
+    t.wait_for("Delete the originals for good?")
+    t.wait_for("t.epub")
+    t.keys(ENTER)                                   # two times Enter: nothing is deleted
+    t.wait_for("Page 1 of")
+    assert (books_dir / "t.epub").exists() and (own / "Writer A" / "t.epub").exists()
+    t.keys("q", F2, str(books_dir), ENTER, ENTER, "y")
+    t.wait_for("New books: 3")
+    t.keys(ENTER)
+    t.wait_for("bad.epub")
+    t.keys(ESC)
+    t.wait_for("the copies are checked: 3")
+    t.keys("l")
+    t.wait_for("p.fb2")
+    t.keys(ESC, "d")
+    t.wait_for("Originals deleted: 3")
+    assert sorted(p.name for p in books_dir.iterdir()) == ["bad.epub", "t.epub"]
+    t.keys("пов", ENTER)
+    t.wait_for("Page 1 of")
+    t.keys("q", ESC)
+    t.keys("\x1bl", "b")
+    t.wait_for("not there yet (0)")
+    t.wait_for("Copy new books: on")
+    t.keys(DOWN, ENTER)
+    t.wait_for("Copy new books: off")
+    t.keys(DOWN, DOWN, ENTER, "\x7f" * 60)
+    t.keys(str(tmp_path / "other"), ENTER)
+    t.wait_for("Move the books from the old folder?")
+    t.keys(ENTER)
+    t.wait_for("not there yet (0)")
+    assert len(list((tmp_path / "other").glob("*/*"))) == 4 and not list(own.glob("*/*"))
+    t.keys(ESC)
+    t.quit()
+
+
+def test_copying_can_be_refused(term, tmp_path, books_dir):
+    t = term(books_dir / "t.epub", ask=True)
+    t.wait_for("Do not copy")
+    t.keys("n")
+    t.wait_for("Page 1 of")
+    t.keys("q")
+    t.quit()
+    t = term(books_dir / "p.fb2", ask=True)
+    t.wait_for("Page 1 of")
+    t.keys("q")
+    t.quit()
+    assert not (tmp_path / "home" / "Dornix Library").exists()
+
+
+def test_backup_and_restore_windows(term, tmp_path, books_dir):
+    t = start_scanned(term, books_dir)
+    archive = tmp_path / "b.zip"
+    t.keys("\x1bl", "k")
+    t.wait_for("With the books")
+    t.keys(ENTER)
+    t.wait_for("Save to the file:")
+    t.keys("\x7f" * 80)
+    t.keys(str(archive), ENTER)
+    t.wait_for("The backup is ready and checked.")
+    t.wait_for("Books: 4")
+    t.keys(ENTER)
+    t.quit()
+    import shutil
+    shutil.rmtree(str(tmp_path / "data"))
+    shutil.rmtree(str(books_dir))
+    t = term()
+    t.wait_for("The library is empty")
+    t.keys("\x1bl", "e", str(archive), ENTER)
+    t.wait_for("Books: 4, with files: 4")
+    t.keys(ENTER)                                   # Cancel is the first
+    t.wait_for("The library is empty")
+    t.keys("\x1bl", "e", str(archive), ENTER)
+    t.wait_for("Books: 4, with files: 4")
+    t.keys("l")
+    t.wait_for("The library is restored.")
+    t.wait_for("Files taken out of the backup: 4")
+    t.keys(ENTER)
+    t.wait_for("1 of 4")
+    t.keys("пов", ENTER)
+    t.wait_for("Page 1 of")
+    t.keys("q", ESC)
+    t.quit()
+    t = term(archive)                               # a backup is not a book
+    t.wait_for("this is a backup of a library")
+    t.keys(ENTER)
     t.quit()
