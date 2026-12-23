@@ -26,7 +26,7 @@ from .registry import registry
 from .textutil import display_width
 from .themes import Palette, THEMES, THEME_ORDER
 from .translate import Dictionaries
-from .ui import UI, clip, clip_left, hot_match, parse_hot, _BUTTON5
+from .ui import UI, clip, clip_left, getmouse, hot_match, parse_hot, _BUTTON5
 
 WINDOWS = sys.platform == "win32"
 
@@ -580,7 +580,7 @@ class App:
 
     def on_mouse(self):
         try:
-            _id, mx, my, _z, bs = curses.getmouse()
+            _id, mx, my, _z, bs = getmouse()
         except curses.error:
             return
         last = len(self.view) - 1
@@ -735,7 +735,7 @@ class App:
                 return self.execute(items[sel][1])
             elif k == "Mouse":
                 try:
-                    _id, mx, my, _z, bs = curses.getmouse()
+                    _id, mx, my, _z, bs = getmouse()
                 except curses.error:
                     continue
                 if my == 0 and bs & CLICK:

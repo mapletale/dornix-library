@@ -856,6 +856,21 @@ def test_footnote_window_back_and_delete(term, tmp_path):
     t.quit()
 
 
+def test_mouse_of_the_old_ncurses():
+    import curses
+    from dorlib.ui import OldMouse
+    down, up, bare = curses.BUTTON1_PRESSED, curses.BUTTON1_RELEASED, curses.REPORT_MOUSE_POSITION
+    wheel = OldMouse.WHEEL_DOWN
+    for events, meaning in (
+            ([(5, down), (5, up), (5, bare)], [down, up, wheel]),
+            ([(5, bare), (5, bare)], [wheel, wheel]),
+            # dragging there and back, then the wheel
+            ([(5, down), (6, up), (7, up), (5, up), (5, bare), (5, bare)], [down, bare, bare, bare, up, wheel]),
+            ([(5, curses.BUTTON4_PRESSED)], [curses.BUTTON4_PRESSED])):
+        m = OldMouse()
+        assert [m.fix(x, 1, bs) for x, bs in events] == meaning
+
+
 def test_mouse_selects_and_opens(term, tmp_path):
     f = tmp_path / "a.md"
     f.write_text(NOTE_BOOK)

@@ -226,7 +226,7 @@ class UI:
 
     def _mouse_click(self):
         try:
-            _id, mx, my, _z, bstate = curses.getmouse()
+            _id, mx, my, _z, bstate = getmouse()
         except curses.error:
             return False
         return bool(bstate & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED |
@@ -289,7 +289,7 @@ class UI:
                 return cancel
             elif k == "Mouse":
                 try:
-                    _id, mx, my, _z, bs = curses.getmouse()
+                    _id, mx, my, _z, bs = getmouse()
                 except curses.error:
                     continue
                 if my == y + h - 2 and bs & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED):
@@ -390,7 +390,7 @@ class UI:
                 query = query[:-1]
             elif k == "Mouse":
                 try:
-                    _id, mx, my, _z, bs = curses.getmouse()
+                    _id, mx, my, _z, bs = getmouse()
                 except curses.error:
                     continue
                 if bs & curses.BUTTON4_PRESSED:
@@ -473,7 +473,7 @@ class UI:
                 query = query[:-1]
             elif k == "Mouse":
                 try:
-                    _id, mx, my, _z, bs = curses.getmouse()
+                    _id, mx, my, _z, bs = getmouse()
                 except curses.error:
                     continue
                 if bs & curses.BUTTON4_PRESSED or bs & _BUTTON5:
@@ -678,7 +678,7 @@ class UI:
                 top = len(lines)
             elif k == "Mouse":
                 try:
-                    _id, mx, my, _z, bs = curses.getmouse()
+                    _id, mx, my, _z, bs = getmouse()
                 except curses.error:
                     continue
                 if bs & curses.BUTTON4_PRESSED:
@@ -822,7 +822,7 @@ class UI:
                     edit.set(vis[sel][0] + ("/" if vis[sel][1] and vis[sel][0] != ".." else ""))
             elif k == "Mouse":
                 try:
-                    _id, mx, my, _z, bs = curses.getmouse()
+                    _id, mx, my, _z, bs = getmouse()
                 except curses.error:
                     continue
                 if bs & curses.BUTTON4_PRESSED:
@@ -1036,11 +1036,42 @@ _ALIASES = {"да": "y", "нет": "n", "отмена": "c", "все": "a", "с�
             "oui": "y", "non": "n", "annuler": "c", "tout": "a", "arrêt": "q", "remplacer": "r",
             "ajouter": "a", "confirmer": "p"}
 
-# Turning the wheel down. The ncurses of macOS (the one whose REPORT_MOUSE_POSITION is 0x8000000) has no fifth
-# button and reports this turn as a bare move; real moves come only with a button held, so they are told apart.
 _BUTTON5 = getattr(curses, "BUTTON5_PRESSED", 0x200000)
-if sys.platform != "win32" and curses.REPORT_MOUSE_POSITION == 0x8000000:
-    _BUTTON5 = curses.REPORT_MOUSE_POSITION
+
+
+class OldMouse:
+    """The ncurses of macOS has no fifth button: turning the wheel down comes as a bare move. It also says "released"
+    for a move with the button held, and the release after such moves comes as a bare move too."""
+
+    WHEEL_DOWN = 1 << 40        # not a bit of curses
+
+    def __init__(self):
+        self.press = None       # where the button went down
+        self.moved = False
+
+    def fix(self, mx, my, bs):
+        if bs & curses.BUTTON1_PRESSED:
+            self.press, self.moved = (mx, my), False
+        elif bs & curses.BUTTON1_RELEASED and self.press and (self.moved or self.press != (mx, my)):
+            self.moved = True
+            return curses.REPORT_MOUSE_POSITION
+        elif bs & curses.BUTTON1_RELEASED:
+            self.press = None
+        elif bs == curses.REPORT_MOUSE_POSITION:
+            held, self.press = self.press, None
+            return curses.BUTTON1_RELEASED if held else self.WHEEL_DOWN
+        return bs
+
+
+_old_mouse = None
+if sys.platform != "win32" and curses.REPORT_MOUSE_POSITION == 0x8000000:       # this is how to know it
+    _old_mouse, _BUTTON5 = OldMouse(), OldMouse.WHEEL_DOWN
+
+
+def getmouse():
+    """curses.getmouse() with the same meaning everywhere."""
+    number, mx, my, z, bs = curses.getmouse()
+    return number, mx, my, z, _old_mouse.fix(mx, my, bs) if _old_mouse else bs
 
 
 def _wrap(text, width):

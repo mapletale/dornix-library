@@ -7,7 +7,7 @@ from . import ai, aidialogs, layout, library
 from .i18n import _, N_
 from .layout import LABEL, STATUS_NAMES, links, stars
 from .textutil import display_width, to_latin
-from .ui import _BUTTON5, _human, clip
+from .ui import clip, getmouse, _BUTTON5, _human
 
 FIELDS = [
     ("title", N_("Title")), ("authors", N_("Authors")), ("series", N_("Series")),
@@ -392,7 +392,7 @@ class Card:
     def _mouse(self):
         """Return the filter that was clicked."""
         try:
-            _id, mx, my, _z, bs = curses.getmouse()
+            _id, mx, my, _z, bs = getmouse()
         except curses.error:
             return None
         if bs & curses.BUTTON4_PRESSED:
