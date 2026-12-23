@@ -198,14 +198,15 @@ class KeyReader:
         that are already waiting are a paste. Without this its line breaks would act as Enter."""
         chars, after = [first], None
         while True:
-            k = self._get(0 if len(chars) < 4 else 40)
+            # an answer of an AI starts with one of these: wait for the next character before acting on it
+            k = self._get(40 if len(chars) > 3 or first in "{[`" else 0)
             if isinstance(k, str) and k != "\x1b" and (k >= " " or k in "\r\n\t"):
                 chars.append(k)
                 continue
             if k == "\x1b":
                 after = self._escape()
-            elif isinstance(k, int) and _int_key(k) == "Enter":
-                chars.append("\n")
+            elif isinstance(k, int) and _BASE.get(k) in ("Enter", "C-Enter"):
+                chars.append("\r" if _BASE[k] == "Enter" else "\n")   # a pasted LF comes as Ctrl+Enter
                 continue
             elif k is not None:
                 after = _int_key(k) if isinstance(k, int) else _char_key(k)

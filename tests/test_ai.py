@@ -161,6 +161,8 @@ def test_paste_in_the_windows_console(monkeypatch):
     monkeypatch.setattr(keys.sys, "platform", "win32")
     text = '{\r\n  "score": 8,\r\n\t"tags": []\r\n}'
     assert read_all(text) == [("Paste", text.replace("\r\n", "\n"))]
+    monkeypatch.setitem(keys._BASE, 0x211, "C-Enter")
+    assert read_all([x for c in text for x in ([0x211] if c == "\n" else [c])]) == [("Paste", text.replace("\r\n", "\n"))]
     assert read_all("ab\r") == ["a", "b", "Enter"]                     # fast typing is not a paste
     assert read_all("ab\x1b") == ["a", "b", "Esc"]
     assert read_all([*("word " * 9), keys.curses.KEY_UP]) == [("Paste", "word " * 9), "Up"]
