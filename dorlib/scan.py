@@ -17,6 +17,8 @@ from .library import dec, enc, location, locations, sha256
 MAX_SIZE = 512 * 1024 * 1024        # larger files are reported instead of read into memory
 SINGLE = tuple(e for e in BOOK_EXTS if e != ".fb2.zip")
 
+BACKUP = "dorlib-backup.json"         # the member that makes a ZIP archive a backup, see backup.py
+
 Changed = namedtuple("Changed", "book title sha info new_sha size loc")
 
 
@@ -24,6 +26,17 @@ def wanted(name, texts=True):
     low = name.lower()
     return low.endswith(SINGLE + bookinfo.EXTERNAL_BOOKS + registry.extensions() + (".zip", dlbook.EXT)) or (
         texts and low.endswith(TEXT_EXTS + bookinfo.EXTERNAL_TEXTS))
+
+
+def is_backup(path):
+    """A backup of a library holds books too, but it is not a place where books live."""
+    if not path.lower().endswith(".zip"):
+        return False
+    try:
+        with zipfile.ZipFile(path) as z:
+            return BACKUP in z.NameToInfo
+    except DAMAGED + (OSError,):
+        return False
 
 
 def member_name(info):
@@ -70,6 +83,8 @@ def facts(path, member, name=None, data=None):
 
 def open_file(path, texts=True):
     """Yield (member, name, data or error text) for every book in a file."""
+    if is_backup(path):
+        return
     if os.path.getsize(path) > MAX_SIZE:
         yield "", os.path.basename(path), N_("the file is too large")
         return
@@ -103,7 +118,8 @@ class Scanner:
     """Usage: for path in scanner.run(): show progress. Stop iterating to cancel.
 
     After that: added, known, restored (numbers), problems [(path, reason)],
-    changed [Changed]: files whose contents are different now, see resolve().
+    changed [Changed]: files whose contents are different now, see resolve();
+    books [id]: what was added or got a new version.
     """
 
     def __init__(self, lib):
@@ -113,6 +129,7 @@ class Scanner:
         self.changed = []
         self.missing = 0
         self.last_id = None
+        self.books = []
         self.complete = False
 
     # ---------------------------------------------------------- folders
@@ -225,7 +242,8 @@ class Scanner:
             rec = self.lib.get(old_book)
             if rec is not None:
                 others = [x for f, x in _locs(rec, old_sha)
-                          if (x["path"], x["member"]) != (path, member) and os.path.exists(x["path"])]
+                          if (x["path"], x["member"]) != (path, member) and os.path.exists(x["path"])
+                          and (self.lib.is_own(path) or not self.lib.is_own(x["path"]))]
                 if owner is None and not others:
                     title = rec["edits"].get("title") or rec["meta"].get("title") or name
                     self.changed.append(Changed(old_book, title, old_sha, info, sha, len(data), loc))
@@ -236,6 +254,8 @@ class Scanner:
             rec = self.lib.get(self.last_id)
             dlbook.join(rec, card, how == "new")
             self.lib.save(rec, durable=False, commit=False)
+        if how != "known":
+            self.books.append(self.last_id)
         self._count(how)
         return False
 
@@ -286,10 +306,13 @@ class Scanner:
         if keep:
             self.lib.replace_contents(change.book, change.sha, change.info, change.new_sha,
                                       change.size, change.loc)
+            self.books.append(change.book)
             return
         rec = self.lib.get(change.book)
         self._forget(rec, change.sha, change.loc["path"], change.loc["member"])
-        self._count(self.lib.add(change.info, change.new_sha, change.size, change.loc)[1])
+        book_id, how = self.lib.add(change.info, change.new_sha, change.size, change.loc)
+        self.books.append(book_id)
+        self._count(how)
 
     # ---------------------------------------------------------- one file
     def add_file(self, path):
@@ -300,6 +323,8 @@ class Scanner:
         st = os.stat(path)
         if not wanted(path):
             raise BookError(N_("this format is not supported yet"))
+        if is_backup(path):
+            raise BookError(N_("this is a backup of a library: Library, Restore from a backup"))
         found = False
         for member, name, data in open_file(path):
             found = True

@@ -614,6 +614,84 @@ RU = {
     'error': 'ошибка',
     'off': 'выкл',
     'on': 'вкл',
+    '&Book folder...': 'Папка &книг...',
+    '&Copy': '&Копировать',
+    '&Keep': '&Оставить',
+    '&Leave them there': '&Оставить там',
+    '&Library only': '&Только библиотеку',
+    '&List': '&Список',
+    '&Move': '&Перенести',
+    '&Never ask': '&Не спрашивать',
+    '&With the books': '&С книгами',
+    '.dlbook files are kept: they hold notes': 'файлы .dlbook остаются: в них заметки',
+    'All the books that have files are in the book folder': 'Все книги, у которых есть файлы, уже в папке книг',
+    'Another &folder...': 'Другая &папка...',
+    'Another folder...': 'Другая папка...',
+    'Ask about deleting the originals: %s': 'Предлагать удалить оригиналы: %s',
+    'Bac&k up...': '&Резервная копия...',
+    'Back up the library': 'Резервная копия библиотеки',
+    'Book folder': 'Папка книг',
+    'Book folder: %s': 'Папка книг: %s',
+    'Books stay where they are. Library, Book folder changes this':
+        'Книги остаются на своих местах. Изменить: Библиотека, Папка книг',
+    'Books without a file: %d (only their cards are saved; the list is next)':
+        'Книг без файла: %d (сохранены только карточки; список дальше)',
+    'Copied into the book folder: %d': 'Скопировано в папку книг: %d',
+    'Copied: %d. The originals stay: %s': 'Скопировано: %d. Оригиналы остаются: %s',
+    'Copy into the folder %s?\nBooks: %d, %s': 'Копировать в папку %s?\nКниг: %d, %s',
+    'Copy new books: %s': 'Копировать новые книги: %s',
+    'Copy the books that are not there yet (%d)': 'Скопировать книги, которых там ещё нет (%d)',
+    'Copying books': 'Копирование книг',
+    'Delete the originals for good?': 'Удалить оригиналы насовсем?',
+    'Do &not copy': '&Не копировать',
+    'Files taken out of the backup: %d': 'Файлов взято из копии: %d',
+    'Folder (a new one will be made):': 'Папка (новая будет создана):',
+    'GB': 'ГБ',
+    'MB': 'МБ',
+    'Made: %s\nBooks: %d, with files: %d\n\nThe cards of the library as it is now (%d) will be replaced with those of the backup. The present cards are saved first, so that you can come back. No book file is deleted.':
+        'Создана: %s\nКниг: %d, с файлами: %d\n\nКарточки нынешней библиотеки (%d) заменятся карточками из копии. Сначала нынешние карточки сохранятся, чтобы можно было вернуться. Файлы книг не удаляются.',
+    'Move the books from the old folder?\n%s\nBooks: %d, %s': 'Перенести книги из старой папки?\n%s\nКниг: %d, %s',
+    'Not done: %d': 'Не удалось: %d',
+    'Nothing was changed': 'Ничего не изменено',
+    'One ZIP file with everything: the books, the cards, tags, highlights, comments, places in books, virtual libraries, dictionaries, plugins and settings. Keys and passwords are not saved.\n\nBooks: %d, %s':
+        'Один ZIP-файл, в котором всё: книги, карточки, теги, выделения, комментарии, места в книгах, виртуальные библиотеки, словари, плагины и настройки. Ключи и пароли не сохраняются.\n\nКниг: %d, %s',
+    'Original files': 'Исходные файлы',
+    'Originals deleted: %d': 'Удалено оригиналов: %d',
+    'Other files stay, %d: %s.': 'Другие файлы остаются, %d: %s.',
+    'Plugins start working after you start the program again.': 'Плагины заработают после перезапуска программы.',
+    'R&estore from a backup...': 'В&осстановить из копии...',
+    'Restore from a backup': 'Восстановить из копии',
+    'Size: %s': 'Размер: %s',
+    'Stop copying? The books already copied stay in the book folder.':
+        'Остановить копирование? Уже скопированные книги останутся в папке книг.',
+    'Stop deleting?': 'Остановить удаление?',
+    'Stop? The library stays as it was.': 'Остановить? Библиотека останется как была.',
+    'Stop? The unfinished file will be deleted.': 'Остановить? Недописанный файл будет удалён.',
+    'The backup is ready and checked.': 'Копия готова и проверена.',
+    'The backup was not made': 'Копия не сделана',
+    'The books are copied and the copies are checked: %d.\nNow the library does not need the original files: %d, %s.':
+        'Книги скопированы, копии проверены: %d.\nИсходные файлы библиотеке больше не нужны: %d, %s.',
+    'The folder cannot be written to.': 'В эту папку нельзя записывать.',
+    'The library can keep its own copies of books in one folder. Then they do not depend on where the files came from.\n\nFolder: %s\nNew books: %d, %s\n\nCopy them there, and the books you add later?':
+        'Библиотека может хранить свои копии книг в одной папке. Тогда они не зависят от того, откуда взяты файлы.\n\nПапка: %s\nНовых книг: %d, %s\n\nКопировать туда их и те книги, что вы добавите потом?',
+    'The library is restored.': 'Библиотека восстановлена.',
+    'The originals stay. Library, Book folder changes this': 'Оригиналы остаются. Изменить: Библиотека, Папка книг',
+    'There is not enough free space: %s is needed, %s is free.\n%s': 'Не хватает места: нужно %s, свободно %s.\n%s',
+    'This is a calibre library. Choose a folder of its own for the books.':
+        'Это библиотека calibre. Выберите для книг отдельную папку.',
+    'What was before is saved in the file:\n%s': 'То, что было раньше, сохранено в файле:\n%s',
+    'With the &settings': 'С &настройками',
+    'With the settings come plugins: %s. They are programs; take them only from a backup of your own.':
+        'Вместе с настройками вернутся плагины: %s. Это программы, берите их только из своей копии.',
+    'Without the &books': '&Без книг',
+    'the archives hold other files too': 'в архивах есть и другие файлы',
+    'the backup was written with errors; is the disk all right?': 'копия записалась с ошибками; в порядке ли диск?',
+    'the file is missing or has changed': 'файла нет, или он изменился',
+    'there is no good copy in the book folder': 'в папке книг нет целой копии',
+    'they belong to a calibre library, which needs them': 'они принадлежат библиотеке calibre и нужны ей',
+    'this is a backup of a library: Library, Restore from a backup':
+        'это копия библиотеки: Библиотека, Восстановить из копии',
+    'this is not a backup of a library': 'это не копия библиотеки',
 }
 
 FR = {
@@ -1211,6 +1289,91 @@ FR = {
     'error': 'erreur',
     'off': 'non',
     'on': 'oui',
+    '&Book folder...': 'Dossier des &livres...',
+    '&Copy': '&Copier',
+    '&Keep': '&Garder',
+    '&Leave them there': '&Laisser là-bas',
+    '&Library only': '&Bibliothèque seule',
+    '&List': '&Liste',
+    '&Move': '&Déplacer',
+    '&Never ask': '&Ne plus demander',
+    '&With the books': '&Avec les livres',
+    '.dlbook files are kept: they hold notes': 'les fichiers .dlbook restent : ils contiennent des notes',
+    'All the books that have files are in the book folder':
+        'Tous les livres qui ont un fichier sont dans le dossier des livres',
+    'Another &folder...': 'Autre &dossier...',
+    'Another folder...': 'Autre dossier...',
+    'Ask about deleting the originals: %s': 'Proposer de supprimer les originaux : %s',
+    'Bac&k up...': '&Copie de sauvegarde...',
+    'Back up the library': 'Sauvegarder la bibliothèque',
+    'Book folder': 'Dossier des livres',
+    'Book folder: %s': 'Dossier des livres : %s',
+    'Books stay where they are. Library, Book folder changes this':
+        'Les livres restent à leur place. À changer dans Bibliothèque, Dossier des livres',
+    'Books without a file: %d (only their cards are saved; the list is next)':
+        'Livres sans fichier : %d (seules leurs fiches sont gardées ; la liste suit)',
+    'Copied into the book folder: %d': 'Copiés dans le dossier des livres : %d',
+    'Copied: %d. The originals stay: %s': 'Copiés : %d. Les originaux restent : %s',
+    'Copy into the folder %s?\nBooks: %d, %s': 'Copier dans le dossier %s ?\nLivres : %d, %s',
+    'Copy new books: %s': 'Copier les nouveaux livres : %s',
+    'Copy the books that are not there yet (%d)': "Copier les livres qui n'y sont pas encore (%d)",
+    'Copying books': 'Copie des livres',
+    'Delete the originals for good?': 'Supprimer définitivement les originaux ?',
+    'Do &not copy': '&Ne pas copier',
+    'Files taken out of the backup: %d': 'Fichiers repris de la sauvegarde : %d',
+    'Folder (a new one will be made):': 'Dossier (il sera créé si besoin) :',
+    'GB': 'Go',
+    'MB': 'Mo',
+    'Made: %s\nBooks: %d, with files: %d\n\nThe cards of the library as it is now (%d) will be replaced with those of the backup. The present cards are saved first, so that you can come back. No book file is deleted.':
+        "Créée : %s\nLivres : %d, avec fichiers : %d\n\nLes fiches de la bibliothèque actuelle (%d) seront remplacées par celles de la sauvegarde. Elles sont d'abord mises de côté, pour pouvoir revenir en arrière. Aucun fichier de livre n'est supprimé.",
+    'Move the books from the old folder?\n%s\nBooks: %d, %s':
+        "Déplacer les livres de l'ancien dossier ?\n%s\nLivres : %d, %s",
+    'Not done: %d': 'Échecs : %d',
+    'Nothing was changed': "Rien n'a été changé",
+    'One ZIP file with everything: the books, the cards, tags, highlights, comments, places in books, virtual libraries, dictionaries, plugins and settings. Keys and passwords are not saved.\n\nBooks: %d, %s':
+        "Un seul fichier ZIP avec tout : livres, fiches, étiquettes, surlignages, commentaires, positions, bibliothèques virtuelles, dictionnaires, extensions et réglages. Les clés et mots de passe n'y sont pas.\n\nLivres : %d, %s",
+    'Original files': "Fichiers d'origine",
+    'Originals deleted: %d': 'Originaux supprimés : %d',
+    'Other files stay, %d: %s.': 'Autres fichiers conservés, %d : %s.',
+    'Plugins start working after you start the program again.':
+        'Les extensions fonctionneront après le redémarrage du programme.',
+    'R&estore from a backup...': 'R&estaurer une sauvegarde...',
+    'Restore from a backup': 'Restaurer une sauvegarde',
+    'Size: %s': 'Taille : %s',
+    'Stop copying? The books already copied stay in the book folder.':
+        'Arrêter la copie ? Les livres déjà copiés restent dans le dossier.',
+    'Stop deleting?': 'Arrêter la suppression ?',
+    'Stop? The library stays as it was.': 'Arrêter ? La bibliothèque reste comme elle était.',
+    'Stop? The unfinished file will be deleted.': 'Arrêter ? Le fichier inachevé sera supprimé.',
+    'The backup is ready and checked.': 'La sauvegarde est prête et vérifiée.',
+    'The backup was not made': "La sauvegarde n'a pas été faite",
+    'The books are copied and the copies are checked: %d.\nNow the library does not need the original files: %d, %s.':
+        "Livres copiés, copies vérifiées : %d.\nLa bibliothèque n'a plus besoin des fichiers d'origine : %d, %s.",
+    'The folder cannot be written to.': 'On ne peut pas écrire dans ce dossier.',
+    'The library can keep its own copies of books in one folder. Then they do not depend on where the files came from.\n\nFolder: %s\nNew books: %d, %s\n\nCopy them there, and the books you add later?':
+        "La bibliothèque peut garder ses propres copies des livres dans un seul dossier. Ils ne dépendent plus alors de l'endroit d'où ils viennent.\n\nDossier : %s\nNouveaux livres : %d, %s\n\nLes y copier, ainsi que ceux que vous ajouterez plus tard ?",
+    'The library is restored.': 'La bibliothèque est restaurée.',
+    'The originals stay. Library, Book folder changes this':
+        'Les originaux restent. À changer dans Bibliothèque, Dossier des livres',
+    'There is not enough free space: %s is needed, %s is free.\n%s':
+        "Il n'y a pas assez de place : il faut %s, il reste %s.\n%s",
+    'This is a calibre library. Choose a folder of its own for the books.':
+        "C'est une bibliothèque calibre. Choisissez un dossier à part pour les livres.",
+    'What was before is saved in the file:\n%s': "L'état précédent est gardé dans le fichier :\n%s",
+    'With the &settings': 'Avec les &réglages',
+    'With the settings come plugins: %s. They are programs; take them only from a backup of your own.':
+        'Avec les réglages viennent des extensions : %s. Ce sont des programmes : ne les prenez que dans votre propre sauvegarde.',
+    'Without the &books': '&Sans les livres',
+    'the archives hold other files too': "les archives contiennent aussi d'autres fichiers",
+    'the backup was written with errors; is the disk all right?':
+        'la sauvegarde contient des erreurs ; le disque est-il en bon état ?',
+    'the file is missing or has changed': 'le fichier a disparu ou a changé',
+    'there is no good copy in the book folder': "il n'y a pas de bonne copie dans le dossier des livres",
+    'they belong to a calibre library, which needs them':
+        'ils appartiennent à une bibliothèque calibre, qui en a besoin',
+    'this is a backup of a library: Library, Restore from a backup':
+        "c'est une sauvegarde : Bibliothèque, Restaurer une sauvegarde",
+    'this is not a backup of a library': "ce n'est pas une sauvegarde de bibliothèque",
 }
 
 _TABLES = {"ru": RU, "fr": FR}

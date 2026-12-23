@@ -56,8 +56,8 @@ Enter opens them in another program.
 Library, Folders which folders are scanned, with or without text files
 A book is recognized by its contents. If its file is moved or renamed,
 the card and the place stay with it after the next scan.
-Files are never changed. A book file is deleted only by the command
-Book, Delete the file from disk.
+Files are never changed. They are deleted only after a question: by
+Book, Delete the file from disk, or after copying to the book folder.
 
 ## The card
 F4               the card of the book, or of all the marked books
@@ -118,6 +118,17 @@ F2                       save what is listed as Markdown
 notes:any  comment:word  books with notes, with a word in the notes
 Book, Pack with the notes   one .dlbook file: the book, its card and
                  notes. On another computer add it like any book.
+
+## Book folder and backup
+New books are copied into one folder of the library, if you agree.
+Then you can have the originals deleted; every copy is checked first.
+Originals stay in calibre libraries and in archives with other files.
+Library, Book folder     copy the books added before, choose another
+                 folder, switch copying and the question on and off
+Library, Back up         one ZIP file: books, cards, notes, tags,
+                 dictionaries, plugins, settings; no keys or passwords
+Library, Restore from a backup   here or on another computer; what was
+                 before is saved first, so you can come back
 
 ## Plugins
 Menu Plugins     commands of plugins; Manage plugins: install, switch
@@ -186,8 +197,8 @@ F3               добавить: FB2, EPUB, DOCX, ODT, HTML, MD, TXT, ZIP
 Библиотека, Папки   какие папки сканировать и брать ли текстовые файлы
 Книга узнаётся по содержимому. Если файл переместили или переименовали,
 карточка и место чтения останутся при нём после следующего сканирования.
-Файлы книг никогда не меняются. Удаляет файл только команда
-Книга, Удалить файл с диска.
+Файлы книг никогда не меняются. Удаляются они только после вопроса:
+Книга, Удалить файл с диска, или после копирования в папку книг.
 
 ## Карточка
 F4               карточка книги или сразу всех отмеченных книг
@@ -248,6 +259,17 @@ F2                       сохранить список в Markdown
 notes:any  comment:слово книги с заметками, со словом в заметках
 Книга, Упаковать с заметками   один файл .dlbook: книга, карточка и
                  заметки. На другом компьютере добавьте его как книгу.
+
+## Папка книг и резервная копия
+Новые книги копируются в одну папку библиотеки, если вы согласны.
+Потом можно удалить оригиналы; каждая копия сначала проверяется.
+Остаются оригиналы в библиотеке calibre и в архивах с другими файлами.
+Библиотека, Папка книг   скопировать добавленные раньше, выбрать другую
+                 папку, включить и выключить копирование и вопрос
+Библиотека, Резервная копия   один ZIP: книги, карточки, заметки, теги,
+                 словари, плагины, настройки; без ключей и паролей
+Библиотека, Восстановить из копии   здесь или на другом компьютере;
+                 то, что было раньше, сначала сохраняется
 
 ## Плагины
 Меню Плагины     команды плагинов; Управление плагинами: установка,
@@ -316,8 +338,8 @@ Entrée les ouvre dans un autre programme.
 Bibliothèque, Dossiers   dossiers à scanner, avec ou sans textes
 Un livre est reconnu à son contenu. Si son fichier est déplacé ou
 renommé, l'analyse suivante lui rend sa fiche et la position.
-Les fichiers ne sont jamais modifiés. Seule la commande
-Livre, Supprimer le fichier du disque efface un fichier.
+Les fichiers ne sont jamais modifiés. Ils sont supprimés après une
+question : Livre, Supprimer le fichier, ou après la copie d'un livre.
 
 ## La fiche
 F4               la fiche du livre, ou de tous les livres marqués
@@ -378,6 +400,17 @@ F2                       enregistrer la liste en Markdown
 notes:any  comment:mot   livres avec notes, avec un mot dans les notes
 Livre, Réunir avec les notes   un fichier .dlbook : le livre, sa fiche
                  et ses notes. Ajoutez-le ailleurs comme un livre.
+
+## Dossier des livres et sauvegarde
+Les nouveaux livres sont copiés dans un seul dossier, si vous voulez.
+Les originaux peuvent ensuite être supprimés ; la copie est vérifiée.
+Ils restent dans calibre et dans les archives avec d'autres fichiers.
+Bibliothèque, Dossier des livres   copier les livres déjà ajoutés,
+                 changer de dossier, activer la copie et la question
+Bibliothèque, Copie de sauvegarde   un ZIP : livres, fiches, notes,
+                 dictionnaires, extensions, réglages ; sans les clés
+Bibliothèque, Restaurer   ici ou sur un autre ordinateur ; l'état
+                 précédent est d'abord sauvegardé
 
 ## Extensions
 Menu Extensions  leurs commandes ; Gérer les extensions : installer,

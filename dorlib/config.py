@@ -52,6 +52,13 @@ def data_dir():
     return os.path.join(os.environ.get("XDG_DATA_HOME") or _home(".local", "share"), APP)
 
 
+def default_book_folder():
+    """Where the library keeps its own copies of books, unless the user chooses another place."""
+    if os.environ.get("DORLIB_DATA"):
+        return os.path.join(data_dir(), "files")
+    return _home("Dornix Library")
+
+
 def cache_dir():
     """Files that can be deleted at any time (covers taken out of books)."""
     if sys.platform == "win32":
@@ -69,7 +76,7 @@ def write_atomic(path, data, durable=True):
             if durable:
                 f.flush()
                 os.fsync(f.fileno())
-        _replace(tmp, path)
+        replace(tmp, path)
     except OSError:
         try:
             os.remove(tmp)
@@ -78,7 +85,7 @@ def write_atomic(path, data, durable=True):
         raise
 
 
-def _replace(tmp, path):
+def replace(tmp, path):
     """os.replace(); on Windows an antivirus or a synchronizing program can hold a file for a moment."""
     for pause in (0.05, 0.1, 0.2, 0.4) if sys.platform == "win32" else ():
         try:
