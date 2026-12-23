@@ -814,6 +814,7 @@ def test_highlights_and_comments(term, tmp_path):
     t.wait_for("1 of 1")
     assert one_record(tmp_path)["position"] == place
     # Markdown
+    t.pump(0.5)         # the last Esc changes nothing on the screen, and must not join the next key
     t.keys("\x0e", F2)
     t.wait_for("Save to the file")
     t.keys(str(tmp_path / "notes.md"), ENTER)

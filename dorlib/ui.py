@@ -3,6 +3,7 @@
 import curses
 import os
 import stat
+import sys
 import time
 
 from . import net
@@ -1035,7 +1036,11 @@ _ALIASES = {"да": "y", "нет": "n", "отмена": "c", "все": "a", "с�
             "oui": "y", "non": "n", "annuler": "c", "tout": "a", "arrêt": "q", "remplacer": "r",
             "ajouter": "a", "confirmer": "p"}
 
+# Turning the wheel down. The ncurses of macOS (the one whose REPORT_MOUSE_POSITION is 0x8000000) has no fifth
+# button and reports this turn as a bare move; real moves come only with a button held, so they are told apart.
 _BUTTON5 = getattr(curses, "BUTTON5_PRESSED", 0x200000)
+if sys.platform != "win32" and curses.REPORT_MOUSE_POSITION == 0x8000000:
+    _BUTTON5 = curses.REPORT_MOUSE_POSITION
 
 
 def _wrap(text, width):
