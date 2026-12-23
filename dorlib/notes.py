@@ -124,6 +124,26 @@ def _anchor(a):
     return out if "chapter" in out and "block" in out and "start" in out else None
 
 
+def is_note(n, kind):
+    """Can the note of a card be shown and edited? What it lacks is filled in."""
+    if not isinstance(n, dict) or not isinstance(n.get("id"), str):
+        return False
+    if kind == "bookmarks":
+        texts, good = ("name",), _anchor(n.get("place"))
+    else:
+        texts, good = ("color", "comment"), isinstance(n.get("parts"), list) and n["parts"] and all(map(_anchor, n["parts"]))
+    if not good:
+        return False
+    for k in texts + ("created", "changed", "chapter"):
+        if not isinstance(n.get(k), str):
+            n[k] = ""
+    if n.get("color") and n["color"] not in COLORS:
+        n["color"] = COLORS[0]
+    if not isinstance(n.get("percent"), (int, float)) or n["percent"] != n["percent"]:
+        n["percent"] = 0
+    return True
+
+
 def checked(found, kind):
     """Only the well-formed notes of a list that came from another computer."""
     out = []

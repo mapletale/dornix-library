@@ -73,14 +73,13 @@ class Backup:
 
     def expected(self):
         """How many bytes the archive may take at most."""
-        ids = [i for folder, i in self._cards() if folder == "books"]
         return sum(os.path.getsize(p) for p, _m in self._files()) + (
-            bookfolder.total_size(self.lib, ids) if self.with_files else 0)
+            self.lib.total_size() if self.with_files else 0)
 
     def run(self):
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         try:
-            with zipfile.ZipFile(self.tmp, "w", zipfile.ZIP_DEFLATED) as z:
+            with scan.KeepOpen(), zipfile.ZipFile(self.tmp, "w", zipfile.ZIP_DEFLATED) as z:
                 yield from self._write(z)
             yield from self._verify()
             with open(self.tmp, "rb+") as f:
@@ -237,7 +236,10 @@ class Restore:
         self.lib, self.archive, self.cfg, self.with_settings = lib, archive, cfg, settings
         self.books, self.written, self.missing = 0, [], []
         self.settings = None
-        self.saved = os.path.join(lib.root, "backups", time.strftime("%Y%m%d-%H%M%S") + "-before-restore.zip")
+        base = os.path.join(lib.root, "backups", time.strftime("%Y%m%d-%H%M%S") + "-before-restore")
+        self.saved, n = base + ".zip", 2
+        while os.path.exists(self.saved):       # it may be the very archive that is being restored
+            self.saved, n = "%s-%d.zip" % (base, n), n + 1
         theirs = archive.meta.get("book_folder")
         self.root = lib.book_folder or (theirs if isinstance(theirs, str) and os.path.isabs(theirs) and
                                         os.path.isdir(theirs) else config.default_book_folder())
@@ -252,11 +254,12 @@ class Restore:
         try:
             for folder in ("books", "removed"):
                 os.makedirs(os.path.join(staged, folder))
-            for n, (member, (folder, book_id)) in enumerate(self.archive.cards.items()):
-                data, title = self._card(member, folder, book_id)
-                with open(os.path.join(staged, folder, book_id + ".json"), "wb") as f:
-                    f.write(data)
-                yield title, n, len(self.archive.cards)
+            with scan.KeepOpen():
+                for n, (member, (folder, book_id)) in enumerate(self.archive.cards.items()):
+                    data, title = self._card(member, folder, book_id)
+                    with open(os.path.join(staged, folder, book_id + ".json"), "wb") as f:
+                        f.write(data)
+                    yield title, n, len(self.archive.cards)
             self._library_json(staged)
             for name, done, total in Backup(self.lib, self.cfg, self.saved, False, False).run():
                 yield name, done, total
@@ -332,6 +335,7 @@ class Restore:
 
     def finish(self):
         """Everything is prepared and the present library is saved: put the restored one in its place."""
+        config.flush_disk()
         with open(os.path.join(self.lib.restoring_dir, "ready"), "wb") as f:
             f.flush()
             os.fsync(f.fileno())

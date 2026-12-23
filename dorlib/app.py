@@ -135,6 +135,8 @@ class App:
         self.sel = 0
         self.top = 0
         self.page = 1
+        self.status_y = self.left_w = 0     # filled in by draw(), which does nothing in a tiny window
+        self.right_x, self.fkey_y = 1 << 30, None
         self._click = (0, None)
         self._record = (None, None)
         self.browser = Browser(self)
@@ -190,6 +192,8 @@ class App:
         self.reload()
         try:
             self._guard(self._failed_plugins)
+            if self.lib.broken:
+                self.message(_("Cards that cannot be read: %d. Help, About lists them") % len(self.lib.broken), error=True)
             self.plugins.emit("start")
             self._guard(self._open_args)
             self.loop()
@@ -243,19 +247,22 @@ class App:
         if select is None and self.view:
             select = self.view[self.sel].id
         self.all = self.lib.rows()
-        self.marks &= {r.id for r in self.all}
+        if self.marks:
+            self.marks &= {r.id for r in self.all}
         self._record = (None, None)
         current = next((v for v in self.lib.virtual if v["name"] == self.cfg["virtual"]), None)
         if not current:
             self.cfg["virtual"] = ""
-        self.base = library.filter_rows(self.all, current["query"] if current else "")
+        self.base = self._sorted(library.filter_rows(self.all, current["query"] if current else ""))
         self.browser.load(self.base)
         self._filter(select)
 
+    def _sorted(self, rows):
+        return library.sort_rows(rows, self.cfg["sort"], self.cfg["sort_reverse"])
+
     def _filter(self, select=None):
         old = self.sel
-        rows = library.filter_rows(self.base, self.query)
-        self.view = library.sort_rows(rows, self.cfg["sort"], self.cfg["sort_reverse"])
+        self.view = library.filter_rows(self.base, self.query)      # they are sorted already
         self.sel = next((i for i, r in enumerate(self.view) if r.id == select), old)
         self.sel = max(0, min(self.sel, len(self.view) - 1))
 
@@ -506,6 +513,8 @@ class App:
             self.lib.db.commit()            # what was already done stays
         except (sqlite3.Error, AttributeError):
             pass
+        if text.startswith("database is locked"):
+            text = _(library.BUSY)
         self.ui.message(_("Error"), text, error=True)
 
     def tell_plugins(self):
@@ -682,6 +691,8 @@ class App:
             if len(items) + 3 > self.scr.getmaxyx()[0]:
                 items = [it for it in items if it is not None]
             sel = min(sel, len(items) - 1)
+            while items[sel] is None:       # the window was resized: the lines between the parts came back
+                sel += 1
             self.draw(show_cursor=False)
             p = self.pal
             H, W = self.scr.getmaxyx()
@@ -694,7 +705,7 @@ class App:
             kw = max(display_width(r[1]) for r in rows if r)
             w = min(lw + kw + 4, W)
             vis = max(1, min(len(rows), H - 3))
-            mtop = max(sel - vis + 1, min(mtop, sel))
+            mtop = max(sel - vis + 1, min(mtop, sel, len(rows) - vis))
             x, y = min(a, max(0, W - w - 2)), 1
             self.ui.frame(y, x, vis + 2, w, attr=p["menu"], border_attr=p["menu"])
             if mtop > 0:
@@ -793,6 +804,14 @@ class App:
         Dictionaries(self).run()
 
     # ================================================================ reading
+    def show_busy(self, text):
+        """The same over an open window, such as the card."""
+        self.ui.background() if not self.ui.overlay else None
+        H, W = self.ui.size()
+        self.ui.fill(H - 1, 0, W, self.pal["status"])
+        self.ui.put(H - 1, 1, text, self.pal["status_hi"], W - 2)
+        self.ui.refresh()
+
     def _busy(self, text):
         self.message(text)
         self.draw(show_cursor=False)
@@ -1104,9 +1123,17 @@ class App:
                                           "The cover is saved to the file:\n%s") % path)
 
     def _set(self, fields, new, ids):
-        for i in ids:
-            self.lib.update(i, lambda rec: [library.set_value(rec, f, new) for f in fields])
-        self.reload()
+        def change(rec):
+            for f in fields:
+                library.set_value(rec, f, new)
+        self.change_many(ids, change)
+
+    def change_many(self, ids, change):
+        """Change the cards of one or of many books and show the list again."""
+        try:
+            keeping.change_many(self, ids, change)
+        finally:
+            self.reload()
 
     def ask_status(self, current):
         keys = list(library.STATUSES)
@@ -1137,24 +1164,29 @@ class App:
             return
         names = sorted({t for r in self.all for t in r.tags.split("\n") if t}, key=library.fold)
 
+        chosen, have = set(ids), {}
+
+        def count():
+            """How many of the books have each tag."""
+            have.clear()
+            have.update((t, n) for t, n, _q in library.categories([r for r in self.all if r.id in chosen])["tags"])
+
         def lines():
-            chosen = [r.tags.split("\n") for r in self.all if r.id in ids]
-            out = []
-            for t in names:
-                n = sum(t in tags for tags in chosen)
-                out.append(("\u221a" if n == len(chosen) else "~" if n else " ", t))
-            return out
+            return [("\u221a" if have.get(t) == len(ids) else "~" if t in have else " ", t) for t in names]
+
+        def change(add, remove=()):
+            self.change_many(ids, self.lib.tag_change(add, remove))
+            count()
 
         def toggle(i):
-            on = lines()[i][0] == "\u221a"
-            self.lib.change_tags(ids, () if on else (names[i],), (names[i],) if on else ())
-            self.reload()
+            on = have.get(names[i]) == len(ids)
+            change(() if on else (names[i],), (names[i],) if on else ())
 
         def new(tag):
             names.append(tag)
             names.sort(key=library.fold)
-            self.lib.change_tags(ids, (tag,))
-            self.reload()
+            change((tag,))
+        count()
         title = _("Tags: %d books") % len(ids) if len(ids) > 1 else _("Tags")
         self.ui.check_list(title, lines, toggle, new,
                            _("Type a new tag or a part of a name. Enter - on/off, Esc - done"))
@@ -1179,10 +1211,9 @@ class App:
                 new = self.ui.prompt(tag, _("New name (a name that exists joins the two tags):"), tag)
                 new = " ".join((new or "").replace(";", " ").split())
                 if new and new != tag:
-                    self.lib.change_tags(ids, rename=(tag, new))
+                    self.change_many(ids, self.lib.tag_change(rename=(tag, new)))
             elif what == "drop":
-                self.lib.change_tags(ids, remove=(tag,))
-            self.reload()
+                self.change_many(ids, self.lib.tag_change(remove=(tag,)))
 
     def cmd_online(self):
         self.find_online(self.targets())
@@ -1212,25 +1243,31 @@ class App:
 
     def cmd_reread(self):
         """Read the facts from the files (and calibre's metadata.opf) again; the user's edits stay."""
-        ids, done, failed = self.targets(), 0, []
-        for n, book_id in enumerate(ids):
-            rec = self.lib.get(book_id)
-            if n % 10 == 0:
-                self._busy(_("Reading: %d of %d") % (n + 1, len(ids)))
-            # calibre may have written new facts next to the original, so the library's own copy is the last
-            for f, loc in sorted(library.locations(rec), key=lambda x: self.lib.is_own(x[1]["path"])) if rec else []:
-                if not os.path.exists(loc["path"]):
+        ids, done = self.targets(), []
+
+        def steps():
+            for n, book_id in enumerate(ids):
+                rec = self.lib.get(book_id)
+                if rec is None:
                     continue
-                try:
-                    info = scan.facts(loc["path"], loc["member"])
-                except (OSError, KeyError, books.BookError) as e:
-                    failed.append((loc["path"], str(e)))
-                    continue
-                self.lib.refresh(book_id, info)
-                done += 1
-                break
-        self.reload()
-        self.message(_("Read again: %d of %d") % (done, len(ids)), error=done < len(ids))
+                yield library.value(rec, "title"), n, len(ids)
+                # calibre may have written new facts next to the original, so the library's own copy is the last
+                for _f, loc in sorted(library.locations(rec), key=lambda x: self.lib.is_own(x[1]["path"])):
+                    try:
+                        info = scan.facts(loc["path"], loc["member"])
+                    except bookfolder.UNREADABLE:
+                        continue
+                    self.lib.refresh(book_id, info, durable=len(ids) == 1, commit=False)
+                    done.append(book_id)
+                    break
+                self.lib.tick()
+        try:
+            with scan.KeepOpen():
+                keeping.run_steps(self, _("Facts from the file again"), steps(), _("Stop? What is already changed stays changed."))
+        finally:
+            self.lib.commit()
+            self.reload()
+        self.message(_("Read again: %d of %d") % (len(done), len(ids)), error=len(done) < len(ids))
 
     # ================================================================ notes
     def cmd_notes(self):
@@ -1280,11 +1317,14 @@ class App:
         labels = {c: _(n) for c, n in COLOR_NAMES.items() if c}
         labels.update(note=_("Comment on the whole book"), bookmark=_("Bookmark"), comment=_("comment"))
         out, given, name = [], [], ""
+        wanted, by_book = {r.id for r in self.all if r.notes or r.note}, {}
+        for i, n in chosen or ():
+            by_book.setdefault(i, []).append(n)
         for book_id in ids:
-            rec = self.lib.get(book_id)
+            rec = self.lib.get(book_id) if book_id in wanted or book_id in by_book else None
             if rec is None:
                 continue
-            found = [n for i, n in chosen if i == book_id] if chosen is not None else sorted(
+            found = by_book.get(book_id, []) if chosen is not None else sorted(
                 notes.of_record(rec), key=notes.order)
             if not found and not rec.get("note"):
                 continue
@@ -1440,10 +1480,16 @@ class App:
         rec = self.lib.get(book_id)
         shas = {f["sha256"] for f in rec["files"]}
         st = os.stat(path)
-        found = [(m, n, d) for m, n, d in scan.open_file(path) if isinstance(d, bytes)]
-        same = [x for x in found if library.sha256(x[2]) in shas]
+        found, same = [], None
+        self._busy(_("Opening the book..."))
+        for m, n, d in scan.open_file(path):
+            if isinstance(d, bytes) and library.sha256(d) in shas:
+                same = m, n, d
+                break
+            if isinstance(d, bytes):
+                found = (found + [(m, n, d)])[:2]       # an archive may be larger than the memory
         if same:
-            member, name, data = same[0]
+            member, name, data = same
             loc = library.location(path, member, st.st_size, st.st_mtime_ns)
             self.lib.add(None, library.sha256(data), len(data), loc)
             self.message(_("The file is found"))
@@ -1472,10 +1518,13 @@ class App:
         if self.ui.confirm(_("Remove from the library"), _(
                 "%s\n\nThe file stays on the disk. The card can be returned: "
                 "Library, Removed books.") % name):
-            for i in ids:
-                self.lib.remove(i)
-            self.marks.clear()
-            self.reload()
+            try:
+                for i in ids:
+                    self.lib.remove(i, commit=False)
+            finally:
+                self.lib.commit()
+                self.marks.clear()
+                self.reload()
 
     def cmd_removed(self):
         recs = self.lib.removed()
@@ -1499,7 +1548,7 @@ class App:
             return
         title = _("Delete the file from disk")
         found = [(f, loc) for f, loc in library.locations(rec) if os.path.exists(loc["path"])]
-        shared = {loc["path"] for _f, loc in found if loc["member"] and sum(1 for _x in scan.open_file(loc["path"])) > 1}
+        shared = {loc["path"] for _f, loc in found if loc["member"] and scan.count_books(loc["path"]) > 1}
         paths = sorted({loc["path"] for _f, loc in found} - shared)
         if not paths and shared:
             self.ui.message(title, _("The book is inside an archive with other books:\n%s") % min(shared), error=True)
@@ -1532,6 +1581,7 @@ class App:
     def set_sort(self, key, reverse=False):
         self.cfg["sort"], self.cfg["sort_reverse"] = key, reverse
         config.save_config(self.cfg)
+        self.base = self._sorted(self.base)
         self._filter(self.row.id if self.row else None)
 
     def cmd_sort(self):
@@ -1673,7 +1723,7 @@ def main(argv=None):
     try:
         lib = library.Library(progress=progress)
     except (library.LibraryError, OSError, sqlite3.Error) as e:
-        sys.stderr.write("dorli: %s\n" % e)
+        sys.stderr.write("dorli: %s\n" % _(str(e)))
         sys.exit(1)
     cfg = config.load_config()
     manager = plugins.Manager(cfg, taken={"list": set(BIND) | LIST_KEYS, "book": READER_KEYS})

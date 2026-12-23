@@ -85,6 +85,12 @@ def write_atomic(path, data, durable=True):
         raise
 
 
+def flush_disk():
+    """After many files written with durable=False: from here on a power failure does not harm them."""
+    if hasattr(os, "sync"):
+        os.sync()
+
+
 def replace(tmp, path):
     """os.replace(); on Windows an antivirus or a synchronizing program can hold a file for a moment."""
     for pause in (0.05, 0.1, 0.2, 0.4) if sys.platform == "win32" else ():

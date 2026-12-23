@@ -14,14 +14,13 @@ WIDTH = 54                  # of a line in the window with a bar
 
 
 
-
 def size_text(n):
     if n >= 1 << 30:
         return "%.1f " % (n / (1 << 30)) + _("GB")
     return "%.1f " % max(0.1, n / (1 << 20)) + _("MB")
 
 
-def _run(app, title, steps, stop):
+def run_steps(app, title, steps, stop):
     """Go through a generator of (name, done, total) with a bar. Return False if the user stopped it."""
     shown = 0
     for name, done, total in steps:
@@ -35,6 +34,16 @@ def _run(app, title, steps, stop):
             steps.close()
             return False
     return True
+
+
+def change_many(app, ids, change):
+    """Change the cards of many books; a window with a bar appears if it takes long. False if it was stopped."""
+    steps = app.lib.update_many(ids, change)
+    if len(ids) < 50:
+        for _step in steps:
+            pass
+        return True
+    return run_steps(app, _("Changing the cards"), steps, _("Stop? What is already changed stays changed."))
 
 
 def _enough_space(app, title, folder, need):
@@ -82,7 +91,7 @@ def _first_time(app, ids):
         what = app.ui.confirm(title, _(
             "The library can keep its own copies of books in one folder. Then they do not depend on where the "
             "files came from.\n\nFolder: %s\nNew books: %d, %s\n\nCopy them there, and the books you add later?") % (
-                path, len(ids), size_text(bookfolder.total_size(app.lib, ids))), (
+                path, len(ids), size_text(app.lib.total_size(ids))), (
             (_("&Copy"), "copy"), (_("Another &folder..."), "folder"), (_("Do &not copy"), "never")))
         if what == "folder":
             path = _ask_folder(app, path) or path
@@ -125,7 +134,7 @@ def copy_now(app, ids):
         return []
     os.makedirs(lib.book_folder, exist_ok=True)
     try:
-        _run(app, title, c.run(), _("Stop copying? The books already copied stay in the book folder."))
+        run_steps(app, title, c.run(), _("Stop copying? The books already copied stay in the book folder."))
     finally:
         app.reload()
     if c.failed:
@@ -169,7 +178,7 @@ def offer_to_delete(app, ids):
 
 def _delete(app, title, found):
     try:
-        _run(app, title, found.delete(), _("Stop deleting?"))
+        run_steps(app, title, found.delete(), _("Stop deleting?"))
     finally:
         app.reload()
     if found.failed:
@@ -198,7 +207,7 @@ def book_folder(app):
                 continue
             path = lib.book_folder or config.default_book_folder()
             if app.ui.confirm(title, _("Copy into the folder %s?\nBooks: %d, %s") % (
-                    path, len(outside), size_text(bookfolder.total_size(lib, outside)))):
+                    path, len(outside), size_text(lib.total_size(outside)))):
                 lib.set_option(book_folder=path)
                 copied = copy_now(app, outside)
                 if copied:
@@ -218,13 +227,14 @@ def _move(app):
     if not new or new == old:
         return
     own = [r.id for r in lib.rows()] if old else []
-    own = [i for i in own if i not in set(bookfolder.without_copy(lib, own))]
+    outside = set(bookfolder.without_copy(lib, own))
+    own = [i for i in own if i not in outside]
     lib.set_option(book_folder=new)
     ids = bookfolder.without_copy(lib, own)
     if not ids:
         return
     what = app.ui.confirm(title, _("Move the books from the old folder?\n%s\nBooks: %d, %s") % (
-        old, len(ids), size_text(bookfolder.total_size(lib, ids))), (
+        old, len(ids), size_text(lib.total_size(ids))), (
         (_("&Move"), "move"), (_("&Leave them there"), "leave"), (_("&Cancel"), None)))
     if what is None:
         lib.set_option(book_folder=old)
@@ -238,13 +248,13 @@ def _move(app):
 def back_up(app):
     title, lib = _("Back up the library"), app.lib
     rows = lib.rows()
-    if not rows and not lib.removed():
+    if not rows and not os.listdir(lib.removed_dir):
         app.ui.message(title, _("The library is empty."))
         return
     with_files = app.ui.confirm(title, _(
         "One ZIP file with everything: the books, the cards, tags, highlights, comments, places in books, virtual "
         "libraries, dictionaries, plugins and settings. Keys and passwords are not saved.\n\n"
-        "Books: %d, %s") % (len(rows), size_text(bookfolder.total_size(lib, [r.id for r in rows]))), (
+        "Books: %d, %s") % (len(rows), size_text(lib.total_size())), (
         (_("&With the books"), True), (_("Without the &books"), False), (_("&Cancel"), None)))
     if with_files is None:
         return
@@ -258,7 +268,7 @@ def back_up(app):
     if not _enough_space(app, title, os.path.dirname(path), b.expected()):
         return
     try:
-        if not _run(app, title, b.run(), _("Stop? The unfinished file will be deleted.")):
+        if not run_steps(app, title, b.run(), _("Stop? The unfinished file will be deleted.")):
             app.message(_("The backup was not made"), error=True)
             return
     except backup.BackupError as e:
@@ -320,7 +330,7 @@ def _restore(app, title, archive):
     r = backup.Restore(app.lib, archive, app.cfg, what == "all")
     if not _enough_space(app, title, r.root, r.needed()):
         return
-    if not _run(app, title, r.run(), _("Stop? The library stays as it was.")):
+    if not run_steps(app, title, r.run(), _("Stop? The library stays as it was.")):
         app.message(_("Nothing was changed"))
         return
     try:

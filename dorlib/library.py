@@ -19,13 +19,16 @@ import re
 import shutil
 import sqlite3
 import time
-from collections import namedtuple
+from collections import Counter, namedtuple
+from functools import lru_cache
+from operator import attrgetter
 
 from . import bookinfo, config, notes as notes_
+from .i18n import N_
 from .query import compile_query, fold, quote
 
 FORMAT = 1                  # version of the JSON files
-INDEX = 5                   # version of the SQLite tables
+INDEX = 6                   # version of the SQLite tables
 # version -> function(record) that turns a record of that version into the next one
 MIGRATIONS = {}
 
@@ -43,18 +46,33 @@ CREATE TABLE books(id TEXT PRIMARY KEY, title TEXT, authors TEXT, sort TEXT, ser
   opened TEXT, missing INTEGER, drm INTEGER, search TEXT, tags TEXT, genres TEXT, lang TEXT, publisher TEXT,
   isbn TEXT, note TEXT, files TEXT, notes INTEGER, comments TEXT,
   ai INTEGER, fame INTEGER, age TEXT, json_mtime INTEGER, json_size INTEGER);
-CREATE TABLE files(sha TEXT PRIMARY KEY, book TEXT);
+CREATE TABLE files(sha TEXT PRIMARY KEY, book TEXT, size INTEGER);
 CREATE TABLE locations(path TEXT, member TEXT, size INTEGER, mtime INTEGER, sha TEXT, book TEXT);
 CREATE INDEX loc_path ON locations(path);
 CREATE INDEX loc_book ON locations(book);
 CREATE INDEX file_book ON files(book);
 CREATE TABLE rejected(path TEXT PRIMARY KEY, size INTEGER, mtime INTEGER, problems TEXT);
+CREATE TABLE unfinished(path TEXT PRIMARY KEY);
 CREATE TABLE state(key TEXT PRIMARY KEY, value TEXT);
 """
 
 
+PATIENCE = 10               # seconds to wait for another running copy
+COMMIT_EVERY = 1.0          # seconds: long work lets another running copy of the program in between
+FULL_READ = 2000            # when more rows have changed, all of them are read again
+
+
 class LibraryError(Exception):
     pass
+
+
+class WriteError(LibraryError):
+    """A card could not be saved: a full disk, no permission. Going on with other books makes no sense."""
+
+
+def is_busy(e):
+    """Is it another copy of the program that is writing right now, and not a damaged index?"""
+    return isinstance(e, sqlite3.OperationalError) and ("locked" in str(e) or "busy" in str(e))
 
 
 def now():
@@ -142,7 +160,8 @@ def sort_name(rec):
 def percent(rec):
     pos = rec.get("position")
     try:
-        return float(pos["percent"]) if pos else 0.0
+        n = float(pos["percent"]) if pos else 0.0
+        return max(0.0, min(100.0, n)) if n == n else 0.0
     except (KeyError, TypeError, ValueError):
         return 0.0
 
@@ -155,15 +174,64 @@ def is_record(rec):
     """Enough structure to be shown and edited without surprises."""
     return (isinstance(rec, dict) and isinstance(rec.get("id"), str)
             and isinstance(rec.get("meta"), dict) and isinstance(rec.get("edits"), dict)
-            and isinstance(rec.get("files"), list) and bool(rec["files"])
+            and isinstance(rec.get("files"), list) and bool(rec["files"]) and isinstance(rec.get("format", 0), int)
             and all(isinstance(f, dict) and isinstance(f.get("sha256"), str)
                     and isinstance(f.get("locations"), list)
                     and all(isinstance(x, dict) and isinstance(x.get("path"), str) and isinstance(x.get("member"), str)
-                            and isinstance(x.get("size"), int) and isinstance(x.get("mtime"), int)
+                            and _number(x.get("size")) and _number(x.get("mtime"))
                             for x in f["locations"]) for f in rec["files"]))
 
 
+def _number(n):
+    return isinstance(n, int) and -1 << 63 <= n < 1 << 63
+
+
+def _strings(v):
+    return [x for x in v if isinstance(x, str)] if isinstance(v, list) else [v] if isinstance(v, str) and v else []
+
+
+def mend(rec):
+    """Put right the values of a wrong type: a card may have been edited by hand or by another program, and one
+    such card must not stop the whole library."""
+    for part in (rec["meta"], rec["edits"]):
+        for f, v in list(part.items()):
+            if f in bookinfo.LISTS or f == "sort":
+                if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
+                    part[f] = _strings(v)
+            elif f in bookinfo.FIELDS and not isinstance(v, str):
+                if part is rec["edits"] and v is None:
+                    del part[f]
+                else:
+                    part[f] = str(v) if isinstance(v, (int, float)) else ""
+    tags = rec.get("tags")
+    if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
+        rec["tags"] = _strings(tags)
+    for f in ("status", "note", "added", "opened"):
+        if not isinstance(rec.get(f), str):
+            rec[f] = "new" if f == "status" else ""
+    rating = rec.get("rating")
+    if type(rating) is not int or not 0 <= rating <= 5:
+        rec["rating"] = max(0, min(5, int(rating))) if type(rating) is int else 0
+    if not isinstance(rec.get("position"), dict):
+        rec["position"] = None
+    for kind in ("bookmarks", "highlights"):
+        found = rec.get(kind)
+        if found:
+            rec[kind] = [n for n in found if notes_.is_note(n, kind)] if isinstance(found, list) else []
+        else:
+            rec[kind] = []
+    for f in rec["files"]:
+        if not isinstance(f.get("type"), str):
+            f["type"] = ""
+        if not _number(f.get("size")):
+            f["size"] = 0
+    return rec
+
+
 # ---------------------------------------------------------------- the library
+BUSY = N_("another copy of the program is busy with the library; wait until it has finished and try again")
+
+
 class Library:
     def __init__(self, root=None, progress=None):
         self.root = root or config.data_dir()
@@ -175,6 +243,8 @@ class Library:
         self._removed = None        # (time of the folder, {sha256: id}), see _take_removed()
         self.broken = []            # names of card files that cannot be read
         self.db = None
+        self._rows, self._dirty, self._version = None, set(), None      # see rows()
+        self._committed = time.monotonic()
         self.finish_restore()
         os.makedirs(self.books_dir, exist_ok=True)
         os.makedirs(self.removed_dir, exist_ok=True)
@@ -182,10 +252,22 @@ class Library:
         self._open_index()
         try:
             self.sync(progress)
-        except sqlite3.DatabaseError:
+        except sqlite3.DatabaseError as e:
+            if is_busy(e):
+                self.db.close()
+                raise LibraryError(BUSY)
             self._drop_index()
             self._open_index()
             self.sync(progress)
+
+    def tick(self):
+        """Long work calls this after every book: save the index now and then."""
+        if time.monotonic() - self._committed >= COMMIT_EVERY:
+            self.commit()
+
+    def commit(self):
+        self.db.commit()
+        self._committed = time.monotonic()
 
     def close(self):
         if self.db is not None:
@@ -208,6 +290,7 @@ class Library:
         if not isinstance(version, int) or version > FORMAT:
             raise LibraryError("the library was made by a newer version of Dornix Library")
         self.meta.update(data)
+        self._check_folders()
         if version < FORMAT:
             self._upgrade(version)
 
@@ -220,6 +303,12 @@ class Library:
             return
         if isinstance(data, dict) and data.get("format") == FORMAT and isinstance(data.get("folders"), list):
             self.meta = data
+            self._check_folders()
+
+    def _check_folders(self):
+        found = self.meta["folders"]
+        self.meta["folders"] = [f for f in found if isinstance(f, dict) and isinstance(f.get("path"), str)] \
+            if isinstance(found, list) else []
 
     def save_meta(self):
         config.write_atomic(self.meta_path, config.dump_json(self.meta))
@@ -353,20 +442,28 @@ class Library:
 
     # ---------------------------------------------------------- index
     def _open_index(self):
-        for attempt in (0, 1):
+        self._rows = None
+        for attempt in (0, 1, 2):
             try:
-                self.db = sqlite3.connect(self.index_path, timeout=10)
+                self.db = sqlite3.connect(self.index_path, timeout=PATIENCE)
                 if self.db.execute("PRAGMA user_version").fetchone()[0] == INDEX:
                     return
                 if self.db.execute("SELECT count(*) FROM sqlite_master").fetchone()[0] == 0:
-                    self.db.executescript(_SCHEMA + "PRAGMA user_version = %d;" % INDEX)
+                    self.db.executescript("BEGIN IMMEDIATE;" + _SCHEMA + "PRAGMA user_version = %d; COMMIT;" % INDEX)
                     return
-            except sqlite3.DatabaseError:
-                if attempt:
+            except sqlite3.DatabaseError as e:
+                if is_busy(e):
+                    self.db.close()
+                    raise LibraryError(BUSY)
+                if attempt == 2:
                     raise
+                if "already exists" in str(e):      # another copy has made it this very moment
+                    self.db.close()
+                    continue
             self._drop_index()
 
     def _drop_index(self):
+        self._rows = None
         if self.db is not None:
             self.db.close()
             self.db = None
@@ -396,14 +493,21 @@ class Library:
             if progress and n % 100 == 0:
                 progress(n, len(todo))
             rec = self.get(book_id)
+            try:
+                if rec is not None:
+                    self._index(rec)
+            except sqlite3.Error:
+                raise
+            except Exception:           # something in it that nobody has thought of
+                rec = None
             if rec is None:
                 self._unindex(book_id)
                 self.broken.append(book_id + ".json")
-            else:
-                self._index(rec)
-        self.db.commit()
+            self.tick()
+        self.commit()
 
     def _unindex(self, book_id):
+        self._dirty.add(book_id)
         for table, col in (("books", "id"), ("files", "book"), ("locations", "book")):
             self.db.execute("DELETE FROM %s WHERE %s = ?" % (table, col), (book_id,))
 
@@ -431,14 +535,39 @@ class Library:
             _text(value(rec, "publisher")), _text(value(rec, "isbn")), _text(rec.get("note") or ""), _text(names),
             len(found), _text(comments), opinion.get("score") or 0, opinion.get("fame") or 0,
             str(opinion.get("age", "")), st.st_mtime_ns, st.st_size))
-        self.db.executemany("INSERT OR REPLACE INTO files VALUES (?, ?)",
-                            [(f["sha256"], book_id) for f in rec["files"]])
+        self.db.executemany("INSERT OR REPLACE INTO files VALUES (?, ?, ?)",
+                            [(f["sha256"], book_id, f.get("size") or 0) for f in rec["files"]])
         self.db.executemany("INSERT INTO locations VALUES (?, ?, ?, ?, ?, ?)", [
             (enc(loc["path"]), enc(loc["member"]), loc["size"], loc["mtime"], f["sha256"], book_id)
             for f, loc in locs])
 
     def rows(self):
-        return [Row(*r) for r in self.db.execute("SELECT %s FROM books" % ", ".join(Row._fields))]
+        """Every book as a Row. The rows are kept: after a change only the changed ones are read again."""
+        version = self.db.execute("PRAGMA data_version").fetchone()[0]     # grows when another copy has written
+        select = "SELECT %s FROM books" % ", ".join(Row._fields)
+        if self._rows is None or version != self._version or len(self._dirty) > FULL_READ:
+            self._rows = {r[0]: Row._make(r) for r in self.db.execute(select)}
+        else:
+            for book_id in self._dirty:
+                r = self.db.execute(select + " WHERE id = ?", (book_id,)).fetchone()
+                if r:
+                    self._rows[book_id] = Row._make(r)
+                else:
+                    self._rows.pop(book_id, None)
+        self._version, self._dirty = version, set()
+        return list(self._rows.values())
+
+    def mark_missing(self, lost):
+        """The books of which no file is left; all the others have one."""
+        self.db.execute("UPDATE books SET missing = 0 WHERE missing != 0")
+        self.db.executemany("UPDATE books SET missing = 1 WHERE id = ?", [(i,) for i in lost])
+        self._rows = None
+
+    def total_size(self, ids=None):
+        """Size of the books in bytes, unpacked."""
+        wanted = None if ids is None else set(ids)
+        return sum(n for i, n in self.db.execute("SELECT book, sum(size) FROM files GROUP BY book")
+                   if wanted is None or i in wanted)
 
     def find_sha(self, sha):
         r = self.db.execute("SELECT book FROM files WHERE sha = ?", (sha,)).fetchone()
@@ -456,22 +585,43 @@ class Library:
             return None
         if not is_record(rec) or rec["id"] != book_id or rec.get("format", 0) > FORMAT:
             return None
-        return rec
+        return mend(rec)
 
     def save(self, rec, durable=True, commit=True, missing=None):
-        config.write_atomic(self._path(rec["id"]), config.dump_json(rec), durable)
+        try:
+            config.write_atomic(self._path(rec["id"]), config.dump_json(rec), durable)
+        except OSError as e:
+            raise WriteError(str(e))
         self._index(rec, missing)
         if commit:
-            self.db.commit()
+            self.commit()
 
-    def update(self, book_id, change):
+    def update(self, book_id, change, durable=True, commit=True):
         """Read the card again, let change(record) edit it, and save it."""
         rec = self.get(book_id)
         if rec is None:
             raise LibraryError("the card cannot be read: %s" % self._path(book_id))
         change(rec)
-        self.save(rec)
+        self.save(rec, durable, commit)
         return rec
+
+    def update_many(self, ids, change):
+        """The same for many books: for title, done, total in lib.update_many(...). It may be stopped halfway:
+        what is done stays. change() returns False if there is nothing to save."""
+        ids = list(ids)
+        try:
+            for n, book_id in enumerate(ids):
+                rec = self.get(book_id)
+                if rec is None:
+                    if len(ids) == 1:
+                        raise LibraryError("the card cannot be read: %s" % self._path(book_id))
+                    continue
+                yield value(rec, "title"), n, len(ids)
+                if change(rec) is not False:
+                    self.save(rec, durable=len(ids) == 1, commit=False)
+                self.tick()
+        finally:
+            self.commit()
 
     def add(self, info, sha, size, loc, durable=True, commit=True):
         """Add a book, or a new location of a known one. Return (id, "new"/"known"/"restored")."""
@@ -489,7 +639,8 @@ class Library:
         else:
             rec = new_record(info, sha, size, loc)
         base, n = rec["id"], 2
-        while os.path.exists(self._path(rec["id"])):    # its first version lives on under this id
+        # its first version may live on under this id; an empty file is what a power failure has left
+        while os.path.exists(self._path(rec["id"])) and os.path.getsize(self._path(rec["id"])):
             rec["id"] = "%s-%d" % (base, n)
             n += 1
         self.save(rec, durable, commit)
@@ -520,13 +671,13 @@ class Library:
             rec["meta"] = {k: info[k] for k in bookinfo.FIELDS + ("sort",)}
         return self.update(book_id, change)
 
-    def refresh(self, book_id, info):
+    def refresh(self, book_id, info, durable=True, commit=True):
         """Take the facts from the book file again. What the user wrote stays."""
         def change(rec):
             rec["meta"] = {k: info[k] for k in bookinfo.FIELDS + ("sort",)}
             rec["tags"] = rec["tags"] + [t for t in info["tags"] if t not in rec["tags"]]
             rec["rating"] = rec["rating"] or info["rating"]
-        return self.update(book_id, change)
+        return self.update(book_id, change, durable, commit)
 
     # ---------------------------------------------------------- notes
     def save_note(self, book_id, note):
@@ -552,25 +703,29 @@ class Library:
         return self.update(book_id, change)
 
     # ---------------------------------------------------------- tags
+    @staticmethod
+    def tag_change(add=(), remove=(), rename=None):
+        """The function for update_many() that edits the tags. rename: (old, new)."""
+        def change(rec):
+            tags = [rename[1] if rename and t == rename[0] else t for t in rec["tags"]]
+            tags = list(dict.fromkeys([t for t in tags if t not in remove] + list(add)))
+            if tags == rec["tags"]:
+                return False
+            rec["tags"] = tags
+        return change
+
     def change_tags(self, ids, add=(), remove=(), rename=None):
-        """Edit the tags of several books at once. rename: (old, new)."""
-        for book_id in ids:
-            def change(rec):
-                tags = [rename[1] if rename and t == rename[0] else t for t in rec["tags"]]
-                rec["tags"] = list(dict.fromkeys([t for t in tags if t not in remove] + list(add)))
-            rec = self.get(book_id)
-            if rec is not None:
-                before = list(rec["tags"])
-                change(rec)
-                if rec["tags"] != before:
-                    self.save(rec, durable=False, commit=False)
-        self.db.commit()
+        """Edit the tags of several books at once."""
+        for _step in self.update_many(ids, self.tag_change(add, remove, rename)):
+            pass
 
     # ---------------------------------------------------------- virtual libraries
     @property
     def virtual(self):
         """[{"name": ..., "query": ...}]: saved searches that work as separate libraries."""
-        return [v for v in self.meta.get("virtual") or [] if isinstance(v, dict) and v.get("name")]
+        found = self.meta.get("virtual")
+        return [v for v in found if isinstance(v, dict) and isinstance(v.get("name"), str) and v["name"]
+                and isinstance(v.get("query"), str)] if isinstance(found, list) else []
 
     def set_virtual(self, name, query, old=None):
         """Add a virtual library, or change the one called old (or name)."""
@@ -600,12 +755,12 @@ class Library:
                 out.append(rec)
         return out
 
-    def remove(self, book_id):
+    def remove(self, book_id, commit=True):
         """Take a book out of the library. The card is kept aside; the book file is not touched."""
         os.replace(self._path(book_id), os.path.join(self.removed_dir, book_id + ".json"))
         self._removed = None
         self._unindex(book_id)
-        self.db.commit()
+        self.commit() if commit else self.tick()
 
     def restore(self, book_id):
         if not os.path.exists(self._path(book_id)):
@@ -615,7 +770,7 @@ class Library:
                 self._removed = None
                 self._index(rec)
                 self.db.execute("DELETE FROM rejected")     # its file may have been moved meanwhile
-                self.db.commit()
+                self.commit()
                 return True
         return False
 
@@ -659,20 +814,29 @@ def title_key(title, lang):
     return title[m.end():] if m else title
 
 
+@lru_cache(maxsize=1 << 18)
+def _keys(sort, series, number, title, lang):
+    return fold(sort), fold(series), number_key(number), title_key(title, lang)
+
+
 def sort_rows(rows, key, reverse=False):
     """Sort by a column; ties go by author, series and title. Empty values are always last."""
     def tie(r):
-        return fold(r.sort), fold(r.series), number_key(r.number), title_key(r.title, r.lang)
+        return _keys(r.sort, r.series, r.number, r.title, r.lang)
     primary = {
-        "author": lambda r: fold(r.sort), "title": lambda r: title_key(r.title, r.lang),
-        "series": lambda r: fold(r.series), "format": lambda r: r.format,
+        "author": lambda r: tie(r)[0], "title": lambda r: tie(r)[3],
+        "series": lambda r: tie(r)[1], "format": lambda r: r.format,
         "percent": lambda r: r.percent, "rating": lambda r: r.rating, "ai": lambda r: r.ai, "year": lambda r: r.year,
         "status": lambda r: STATUSES.index(r.status) + 1 if r.status in STATUSES else 0,
         "added": lambda r: r.added, "opened": lambda r: r.opened,
-    }.get(key) or (lambda r: fold(r.sort))
+    }.get(key) or (lambda r: tie(r)[0])
     out = sorted(rows, key=tie)
-    out.sort(key=primary, reverse=reverse != (key in _NEWEST_FIRST))
-    return [r for r in out if primary(r)] + [r for r in out if not primary(r)]
+    if key != "author" or reverse:
+        out.sort(key=primary, reverse=reverse != (key in _NEWEST_FIRST))
+    full, empty = [], []
+    for r in out:
+        (full if primary(r) else empty).append(r)
+    return full + empty
 
 
 def filter_rows(rows, query):
@@ -685,15 +849,15 @@ CATEGORIES = ("tags", "genres", "author", "series", "lang", "format", "status", 
 
 def categories(rows):
     """{category: [(value, number of books, query)]} for the panel with tags."""
-    count = {c: {} for c in CATEGORIES}
-    for r in rows:
-        values = {"tags": r.tags.split("\n"), "genres": r.genres.split("\n"), "author": r.authors.split(", "),
-                  "series": [r.series], "lang": [r.lang], "format": [r.format], "status": [r.status],
-                  "rating": [r.rating]}
-        for c, vals in values.items():
-            for v in vals:
+    count = {}
+    for c in CATEGORIES:
+        many = {"tags": "\n", "genres": "\n", "author": ", "}.get(c)
+        found = count[c] = {}
+        # most books share their values with others, so every combination is taken apart once
+        for value_, n in Counter(map(attrgetter("authors" if c == "author" else c), rows)).items():
+            for v in value_.split(many) if many else (value_,):
                 if v:
-                    count[c][v] = count[c].get(v, 0) + 1
+                    found[v] = found.get(v, 0) + n
     out = {}
     for c, found in count.items():
         field = {"tags": "tag", "genres": "genre"}.get(c, c)

@@ -471,12 +471,17 @@ def _fb2_marks(root, marks):
             setattr(e, a, text[:n] + _END + text[n:])
 
 
+def between(text, start, end):
+    """The text between two marks, or "". A regular expression takes hours here if a large file has no end mark."""
+    a = text.find(start)
+    b = text.find(end, a) if a >= 0 else -1
+    return text[a + len(start):b] if b >= 0 else ""
+
+
 def _fb2_as_html(text):
     """Last resort for broken FB2 files: read them leniently, like HTML."""
-    m = re.search(r"<book-title>(.*?)</book-title>", text, re.S)
-    title = clean(re.sub(r"<[^>]+>", "", m.group(1))) if m else ""
-    m = re.search(r"<author>(.*?)</author>", text, re.S)
-    author = clean(re.sub(r"<[^>]+>", " ", m.group(1))) if m else ""
+    title = clean(re.sub(r"<[^>]+>", "", between(text, "<book-title>", "</book-title>")))
+    author = clean(re.sub(r"<[^>]+>", " ", between(text, "<author>", "</author>")))
     text = re.sub(r"<description>.*?</description>|<binary[^>]*>.*?</binary>", "", text, flags=re.S)
     text = re.sub(r"<(/?)title>", r"<\1h2>", text)
     text = re.sub(r"<(/?)subtitle>", r"<\1h4>", text)
@@ -1348,14 +1353,14 @@ def _strip_gutenberg(lines):
 def join_lines(lines):
     """Join hard-wrapped lines; a word broken at a hyphen ("по-\nобыкновенному")
     is joined back without a space."""
-    out = ""
+    out, end = [], ""           # end: the last two characters so far
     for l in lines:
         l = l.strip()
-        if out.endswith("-") and len(out) > 1 and out[-2].isalpha() and l[:1].isalpha() and l[:1].islower():
-            out += l
-        else:
-            out = (out + " " + l) if out else l
-    return out
+        if end and not (len(end) > 1 and end[1] == "-" and end[0].isalpha() and l[:1].isalpha() and l[:1].islower()):
+            l = " " + l
+        out.append(l)
+        end = (end + l)[-2:]
+    return "".join(out)
 
 
 def load_text(text):
