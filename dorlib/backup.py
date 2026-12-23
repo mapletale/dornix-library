@@ -236,7 +236,10 @@ class Restore:
         self.lib, self.archive, self.cfg, self.with_settings = lib, archive, cfg, settings
         self.books, self.written, self.missing = 0, [], []
         self.settings = None
-        self.saved = os.path.join(lib.root, "backups", time.strftime("%Y%m%d-%H%M%S") + "-before-restore.zip")
+        base = os.path.join(lib.root, "backups", time.strftime("%Y%m%d-%H%M%S") + "-before-restore")
+        self.saved, n = base + ".zip", 2
+        while os.path.exists(self.saved):       # it may be the very archive that is being restored
+            self.saved, n = "%s-%d.zip" % (base, n), n + 1
         theirs = archive.meta.get("book_folder")
         self.root = lib.book_folder or (theirs if isinstance(theirs, str) and os.path.isabs(theirs) and
                                         os.path.isdir(theirs) else config.default_book_folder())

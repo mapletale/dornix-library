@@ -308,6 +308,16 @@ def test_on_the_same_computer_files_in_place_are_not_written_again(lib, folder, 
     assert sorted(recs(lib)) == ["A", "B", "Later", "The Tale"] and recs(lib)["A"]["note"] == "spoiled"
 
 
+def test_a_saved_library_is_not_written_over(lib, folder, tmp_path, monkeypatch):
+    full(lib, folder)
+    back_up(lib, tmp_path / "b.zip")
+    monkeypatch.setattr(backup.time, "strftime", lambda *_a: "20260101-000000")     # all in the same second
+    first = restore(lib, tmp_path / "b.zip").saved
+    data = open(first, "rb").read()
+    second = restore(lib, first).saved
+    assert second != first and open(first, "rb").read() == data
+
+
 def test_missing_files_and_cards_only(lib, folder, tmp_path):
     full(lib, folder)
     (folder / "t.epub").unlink()

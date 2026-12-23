@@ -262,7 +262,7 @@ class Library:
 
     def tick(self):
         """Long work calls this after every book: save the index now and then."""
-        if time.monotonic() - self._committed > COMMIT_EVERY:
+        if time.monotonic() - self._committed >= COMMIT_EVERY:
             self.commit()
 
     def commit(self):
