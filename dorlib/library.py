@@ -25,7 +25,7 @@ from . import bookinfo, config, notes as notes_
 from .query import compile_query, fold, quote
 
 FORMAT = 1                  # version of the JSON files
-INDEX = 4                   # version of the SQLite tables
+INDEX = 5                   # version of the SQLite tables
 # version -> function(record) that turns a record of that version into the next one
 MIGRATIONS = {}
 
@@ -34,13 +34,15 @@ EDITABLE = bookinfo.FIELDS
 PERSONAL = ("tags", "rating", "status", "note")
 
 Row = namedtuple("Row", "id title authors sort series number year format percent status rating "
-                        "added opened missing drm search tags genres lang publisher isbn note files notes comments")
+                        "added opened missing drm search tags genres lang publisher isbn note files notes comments "
+                        "ai fame age")
 
 _SCHEMA = """
 CREATE TABLE books(id TEXT PRIMARY KEY, title TEXT, authors TEXT, sort TEXT, series TEXT,
   number TEXT, year TEXT, format TEXT, percent REAL, status TEXT, rating INTEGER, added TEXT,
   opened TEXT, missing INTEGER, drm INTEGER, search TEXT, tags TEXT, genres TEXT, lang TEXT, publisher TEXT,
-  isbn TEXT, note TEXT, files TEXT, notes INTEGER, comments TEXT, json_mtime INTEGER, json_size INTEGER);
+  isbn TEXT, note TEXT, files TEXT, notes INTEGER, comments TEXT,
+  ai INTEGER, fame INTEGER, age TEXT, json_mtime INTEGER, json_size INTEGER);
 CREATE TABLE files(sha TEXT PRIMARY KEY, book TEXT);
 CREATE TABLE locations(path TEXT, member TEXT, size INTEGER, mtime INTEGER, sha TEXT, book TEXT);
 CREATE INDEX loc_path ON locations(path);
@@ -406,6 +408,7 @@ class Library:
             self.db.execute("DELETE FROM %s WHERE %s = ?" % (table, col), (book_id,))
 
     def _index(self, rec, missing=None):
+        from . import ai            # it needs this module itself
         book_id = rec["id"]
         st = os.stat(self._path(book_id))
         self._unindex(book_id)
@@ -417,15 +420,17 @@ class Library:
         names = "\n".join(os.path.basename(loc["member"] or loc["path"]) for _f, loc in locs)
         search = "\n".join([title, authors, series, " ".join(tags), " ".join(genres), names])
         found = notes_.of_record(rec)
+        opinion = ai.of_record(rec)
         comments = "\n".join(notes_.caption(n) + "\n" + notes_.quote(n) for n in found)
-        self.db.execute("INSERT INTO books VALUES (%s)" % ",".join("?" * 27), (
+        self.db.execute("INSERT INTO books VALUES (%s)" % ",".join("?" * 30), (
             book_id, _text(title), _text(authors), _text(sort_name(rec)), _text(series),
             _text(value(rec, "number")), _text(value(rec, "year")), rec["files"][0].get("type", ""),
             percent(rec), rec.get("status", "new"), rec.get("rating") or 0, rec.get("added", ""),
             rec.get("opened") or "", int(missing), int(any(f.get("drm") for f in rec["files"])),
             _text(fold(search)), _text("\n".join(tags)), _text("\n".join(genres)), _text(value(rec, "lang")),
             _text(value(rec, "publisher")), _text(value(rec, "isbn")), _text(rec.get("note") or ""), _text(names),
-            len(found), _text(comments), st.st_mtime_ns, st.st_size))
+            len(found), _text(comments), opinion.get("score") or 0, opinion.get("fame") or 0,
+            str(opinion.get("age", "")), st.st_mtime_ns, st.st_size))
         self.db.executemany("INSERT OR REPLACE INTO files VALUES (?, ?)",
                             [(f["sha256"], book_id) for f in rec["files"]])
         self.db.executemany("INSERT INTO locations VALUES (?, ?, ?, ?, ?, ?)", [
@@ -635,8 +640,8 @@ def number_key(text):
     return float(m.group()) if m else 0.0
 
 
-SORTS = ("author", "title", "series", "format", "percent", "status", "rating", "year", "added", "opened")
-_NEWEST_FIRST = ("percent", "rating", "added", "opened")
+SORTS = ("author", "title", "series", "format", "percent", "status", "rating", "ai", "year", "added", "opened")
+_NEWEST_FIRST = ("percent", "rating", "ai", "added", "opened")
 
 
 _ARTICLES = {
@@ -661,7 +666,7 @@ def sort_rows(rows, key, reverse=False):
     primary = {
         "author": lambda r: fold(r.sort), "title": lambda r: title_key(r.title, r.lang),
         "series": lambda r: fold(r.series), "format": lambda r: r.format,
-        "percent": lambda r: r.percent, "rating": lambda r: r.rating, "year": lambda r: r.year,
+        "percent": lambda r: r.percent, "rating": lambda r: r.rating, "ai": lambda r: r.ai, "year": lambda r: r.year,
         "status": lambda r: STATUSES.index(r.status) + 1 if r.status in STATUSES else 0,
         "added": lambda r: r.added, "opened": lambda r: r.opened,
     }.get(key) or (lambda r: fold(r.sort))

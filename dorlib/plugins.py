@@ -23,7 +23,7 @@ from . import books, config, net
 from .i18n import N_
 from .registry import registry
 
-API = 1                     # grows when something is added; what is there keeps working
+API = 2                     # grows when something is added; what is there keeps working
 FAILURES = 3                # an event handler that fails so many times in a row is not called any more
 MAX_LOG = 256 * 1024
 FACTS = ("NAME", "VERSION", "AUTHOR", "DESCRIPTION", "API")

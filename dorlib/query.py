@@ -7,6 +7,7 @@
     rating:>=4  year:1860..1870 numbers
     tag:none  series:any        the field is empty, is filled
     notes:any  comment:word     books with bookmarks, highlights, comments; a word in them
+    ai:>=8  fame:>=4  age:<=12  the opinion of an AI: score, how well known (1-5), age of the reader
     -status:finished            everything except
     tag:sf OR tag:fantasy       either; capital letters, "or" is an ordinary word
     (tag:sf OR tag:fantasy) author:lem
@@ -23,8 +24,9 @@ FIELDS = {
     "isbn": "isbn", "format": "format", "status": "status", "rating": "rating", "year": "year",
     "read": "percent", "number": "number", "note": "note", "file": "files", "added": "added",
     "opened": "opened", "notes": "notes", "comment": "comments", "missing": "missing", "drm": "drm",
+    "ai": "ai", "fame": "fame", "age": "age",
 }
-NUMBERS = ("rating", "year", "percent", "number", "notes")
+NUMBERS = ("rating", "year", "percent", "number", "notes", "ai", "fame", "age")
 MANY = ("tags", "genres", "authors")            # several values, one per line
 _TOKEN = re.compile(r'\s*(?:([()])|(-)?(?:(\w+):)?(?:"([^"]*)"?|([^\s()"]+|(?<=:)(?=[\s()]|$))))')
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
@@ -54,7 +56,7 @@ def _numeric(attr, value):
 
     def test(row):
         n = _number(getattr(row, attr))
-        if not n and attr != "percent":
+        if n is None and attr == "age" or not n and attr not in ("percent", "age"):
             return False                # no year, no rating
         n = n or 0.0
         if dots:

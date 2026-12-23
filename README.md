@@ -39,6 +39,11 @@ on Windows.
 - **Facts from the books:** title, authors, series, year, publisher, ISBN, genres, annotation, cover. In a calibre
   library the facts, tags and ratings come from `metadata.opf`.
 - **Facts from the internet** (Ctrl+D): Open Library, FantLab, Google Books and plugins. You see the old and the new value and choose what to save.
+- **The opinion of an AI**, without an account or a key: Ctrl+P copies the facts about the book with a ready request,
+  you paste it into any AI chat, copy the answer and press Ctrl+V. The score, how well known the book is, the suitable age,
+  strong and weak points, what to read next and tags go into the card, after you have seen them and chosen what to save.
+  The program itself sends nothing; your tags, notes and ratings are not in the request. The opinion is kept apart from
+  your own rating. Then `ai:>=8 age:<=12` finds good books for a child.
 - **Tags** (Ctrl+T) for one or many books at once; rename, join and delete them in the whole library.
 - **Virtual libraries** (Ctrl+L): a saved search, for example `tag:sf OR tag:fantasy`, that works as a library of
   its own.
@@ -93,6 +98,8 @@ on Windows.
 
 ![Facts from the internet](docs/online.png)
 
+![The opinion of an AI](docs/ai.png)
+
 ![Plugins](docs/plugins.png)
 
 ## Keys
@@ -112,6 +119,7 @@ on Windows.
 | Ctrl+T | tags | | |
 | Ctrl+L | virtual libraries | | |
 | Ctrl+D | find facts online | | |
+| Ctrl+P, Ctrl+V | ask an AI chat, take its answer | | |
 | Tab | to the left panel and back | | |
 | Ctrl+N | notes of the book | | |
 | F10, Alt+X | menu, exit | | |

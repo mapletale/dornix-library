@@ -15,7 +15,7 @@ import os
 import re
 import zipfile
 
-from . import __version__, bookinfo, config, library, notes
+from . import __version__, ai, bookinfo, config, library, notes
 from .books import DAMAGED, BookError
 from .i18n import N_
 
@@ -104,6 +104,7 @@ def card(path):
         out["position"] = dict(notes._anchor(place), percent=place["percent"])
     for kind in ("bookmarks", "highlights"):
         out[kind] = notes.checked(raw.get(kind), kind)
+    out["assessment"] = ai.checked(raw.get("assessment"))
     return out
 
 
@@ -122,6 +123,8 @@ def join(rec, card, fresh):
     rec["tags"] = list(dict.fromkeys(rec["tags"] + card["tags"]))
     rec["rating"] = rec["rating"] or card["rating"]
     rec["position"] = rec["position"] or card["position"]
+    if card["assessment"] and not rec.get("assessment"):
+        rec["assessment"] = card["assessment"]
     mine, theirs = (rec.get("note") or "").strip(), card["note"].strip()
     if theirs and theirs not in mine:
         rec["note"] = mine + "\n\n" + theirs if mine else theirs

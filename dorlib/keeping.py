@@ -248,7 +248,7 @@ def back_up(app):
         (_("&With the books"), True), (_("Without the &books"), False), (_("&Cancel"), None)))
     if with_files is None:
         return
-    path = app._ask_path(title, "dorlib-backup-%s.zip" % time.strftime("%Y-%m-%d"))
+    path = app.ask_path(title, "dorlib-backup-%s.zip" % time.strftime("%Y-%m-%d"))
     if not path:
         return
     if lib.db.execute("SELECT 1 FROM locations WHERE path = ?", (backup.library.enc(path),)).fetchone():

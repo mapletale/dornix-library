@@ -150,3 +150,28 @@ def test_windows_russian_ui(wterm, tmp_path):
     print("=== Windows: Russian menu\n" + t.text())
     t.keys("\x1b", "\x1b")
     quit_and_wait(t)
+
+
+def test_windows_answer_of_an_ai(wterm, tmp_path):
+    f = tmp_path / "t.epub"
+    f.write_bytes(epub())
+    t = wterm(f)
+    t.keys("\x1b")
+    t.wait_for("1 of 1")
+    t.keys("\x10")                                 # Ctrl+P
+    t.wait_for("Ask an AI about the book")
+    t.keys("\x1b")
+    t.wait_for("1 of 1")
+    # the console types what is pasted; the line breaks must not work as Enter
+    t.keys("{\r\n \"title\": \"The Tale\",\r\n \"score\": 8,\r\n \"fame\": 4,\r\n \"verdict\": \"Good \u2014 да\",\r\n"
+           " \"tags\": [\"winter\"]\r\n}\r\n")
+    t.wait_for("Score: 8 of 10")
+    print("=== Windows: opinion of an AI\n" + t.text())
+    t.keys("\r")
+    t.wait_for("Save the marked fields")
+    t.keys("\r")
+    t.wait_for("Changed cards: 1")
+    quit_and_wait(t)
+    card = next((tmp_path / "appdata" / "dorlib" / "library" / "books").glob("*.json"))
+    rec = json.loads(card.read_text(encoding="utf-8"))
+    assert rec["assessment"]["verdict"] == "Good \u2014 да" and rec["tags"] == ["winter"]

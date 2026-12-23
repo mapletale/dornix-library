@@ -10,8 +10,8 @@ import sys
 import time
 import traceback
 
-from . import (__version__, bookfolder, bookinfo, books, bridge, config, dlbook, keeping, library, notes, online,
-               plugins, scan)
+from . import (__version__, ai, aidialogs, bookfolder, bookinfo, books, bridge, config, dlbook, keeping, library, notes,
+               online, plugins, scan)
 from .card import Card, STATUS_NAMES, stars
 from .cursor import BookNotes, COLOR_NAMES
 from .external import open_with_system
@@ -31,7 +31,7 @@ WINDOWS = sys.platform == "win32"
 
 SORT_NAMES = {"author": N_("Author"), "title": N_("Title"), "series": N_("Series"),
               "format": N_("Format"), "percent": N_("Percent read"), "status": N_("Status"),
-              "rating": N_("Rating"), "year": N_("Year"), "added": N_("Date added"),
+              "rating": N_("Rating"), "ai": N_("Score of the AI"), "year": N_("Year"), "added": N_("Date added"),
               "opened": N_("Last opened")}
 CLICK = curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED
 BROWSER_MIN, DETAILS_MIN = 100, 130     # screen widths from which the panels are shown
@@ -512,7 +512,9 @@ class App:
 
     def handle(self, k):
         if isinstance(k, tuple):
-            if k[0] == "Paste":
+            if k[0] == "Paste" and ai.looks_like_answer(k[1]):
+                self._asked(aidialogs.Asker(self, self.targets()).answer(k[1]))
+            elif k[0] == "Paste":
                 self.set_query(self.query + " ".join(k[1].split()))
             return
         if k == "Resize":
@@ -623,6 +625,7 @@ class App:
                 (_("&Notes and highlights..."), "notes"), (_("Comment on the &book..."), "about_book"),
                 (_("E&xport the notes..."), "export"), (_("&Pack with the notes (.dlbook)..."), "pack"), None,
                 (_("Find facts &online..."), "online"), (_("Facts &from the file again"), "reread"), None,
+                (_("Ask an A&I: copy the request"), "ask_ai"), (_("Take the &answer of the AI..."), "ai_answer"), None,
                 (_("&Where is the file..."), "locate"),
                 (_("Re&move from the library"), "remove"), (_("&Delete the file from disk..."), "delete_file"),
             ]),
@@ -1169,6 +1172,19 @@ class App:
             if changed:
                 self.message(_("Changed cards: %d") % changed)
 
+    def cmd_ask_ai(self):
+        """Copy a request about the book, or about the marked books, for an AI chat."""
+        if self.targets():
+            self._asked(aidialogs.Asker(self, self.targets()).ask())
+
+    def cmd_ai_answer(self):
+        self._asked(aidialogs.Asker(self, self.targets()).answer())
+
+    def _asked(self, changed):
+        if changed:
+            self.reload(changed[-1])
+            self.message(_("Changed cards: %d") % len(changed))
+
     def cmd_sources(self):
         online.choose_sources(self)
 
@@ -1215,7 +1231,7 @@ class App:
             if text is not None:
                 self._set(["note"], text.strip(), [rec["id"]])
 
-    def _ask_path(self, title, name):
+    def ask_path(self, title, name):
         """Where to save a file: (path) or None. An existing file is replaced only after a question."""
         folder = getattr(self, "save_dir", None) or os.path.expanduser("~")
         name = "".join("_" if c in '\\/:*?"<>|' or c < " " else c for c in name).strip(" .")[:120]
@@ -1266,7 +1282,7 @@ class App:
                 return
             if i:
                 write, ending = registry.exports[i - 1], registry.exports[i - 1].extension
-        path = self._ask_path(_("Export the notes"), (name if len(out) == 1 else _("Notes")) + ending)
+        path = self.ask_path(_("Export the notes"), (name if len(out) == 1 else _("Notes")) + ending)
         if path:
             data = "\n".join(out)
             if write:
@@ -1304,7 +1320,7 @@ class App:
         if personal is None:
             return
         author = library.sort_name(rec)
-        path = self._ask_path(title, (author + " - " if author else "") + library.value(rec, "title") + dlbook.EXT)
+        path = self.ask_path(title, (author + " - " if author else "") + library.value(rec, "title") + dlbook.EXT)
         if not path:
             return
         if any(x["path"] == path for _f, x in library.locations(rec)) and not loc["member"]:
@@ -1594,7 +1610,8 @@ BIND = {
     "F1": "help", "F2": "scan", "F3": "add", "F4": "card", "F5": "sort", "S-F5": "reverse",
     "F6": "status", "F7": "rating", "F8": "remove", "F9": "recent", "F10": "menu",
     "Enter": "read", "M-x": "quit", "C-q": "quit", "S-F10": "quit", "C-a": "mark_all",
-    "C-t": "tags", "C-n": "notes", "C-d": "online", "C-l": "virtual", "C-b": "toggle_browser", "C-e": "toggle_details",
+    "C-t": "tags", "C-n": "notes", "C-d": "online", "C-p": "ask_ai", "C-v": "ai_answer",
+    "C-l": "virtual", "C-b": "toggle_browser", "C-e": "toggle_details",
 }
 
 # keys of the list that a plugin cannot take

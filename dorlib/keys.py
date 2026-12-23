@@ -147,6 +147,9 @@ def _char_key(ch):
     return ch
 
 
+PASTED = 24         # characters that arrive at once, see KeyReader._burst()
+
+
 class KeyReader:
     def __init__(self, win):
         self.win = win
@@ -187,8 +190,35 @@ class KeyReader:
         if isinstance(k, int):
             return _int_key(k)
         if k != "\x1b":
-            return _char_key(k)
+            return self._burst(k) if sys.platform == "win32" else _char_key(k)
         return self._escape()
+
+    def _burst(self, first):
+        """The Windows console gives pasted text as if it was typed. Nobody types that fast: many characters
+        that are already waiting are a paste. Without this its line breaks would act as Enter."""
+        chars, after = [first], None
+        while True:
+            # an answer of an AI starts with one of these: wait for the next character before acting on it
+            k = self._get(40 if len(chars) > 3 or first in "{[`" else 0)
+            if isinstance(k, str) and k != "\x1b" and (k >= " " or k in "\r\n\t"):
+                chars.append(k)
+                continue
+            if k == "\x1b":
+                after = self._escape()
+            elif isinstance(k, int) and _BASE.get(k) in ("Enter", "C-Enter"):
+                chars.append("\r" if _BASE[k] == "Enter" else "\n")   # a pasted LF comes as Ctrl+Enter
+                continue
+            elif k is not None:
+                after = _int_key(k) if isinstance(k, int) else _char_key(k)
+            break
+        text = "".join(chars)
+        if len(chars) >= PASTED or "\n" in text.replace("\r", "\n").strip() and len(chars) > 8:
+            text = text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
+            names = [("Paste", text.replace("\r\n", "\n").replace("\r", "\n"))]
+        else:
+            names = [_char_key(c) for c in chars]
+        self.pending += names[1:] + ([after] if after else [])
+        return names[0]
 
     def _escape(self):
         k = self._get(30)

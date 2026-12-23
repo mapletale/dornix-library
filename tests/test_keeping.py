@@ -269,6 +269,7 @@ def full(lib, folder):
 def test_to_another_computer(lib, folder, tmp_path):
     a = full(lib, folder)
     copy(lib, [a])
+    lib.update(a, lambda r: r.update(assessment={"score": 8, "date": "2026-12-23"}))
     b = back_up(lib, tmp_path / "b.zip")
     assert (b.books, b.missing, len(b.files)) == (3, [], 3) and not list(tmp_path.glob("*.part"))
     lib.close()
@@ -279,6 +280,7 @@ def test_to_another_computer(lib, folder, tmp_path):
     assert (r.books, len(r.written), r.missing) == (3, 3, [])
     found = recs(there)
     assert (found["A"]["note"], found["A"]["rating"], library.value(found["A"], "year")) == ("mine", 5, "1900")
+    assert found["A"]["assessment"]["score"] == 8 and max(row.ai for row in there.rows()) == 8
     for rec in found.values():
         path, = paths(rec)
         assert there.is_own(path) and path.startswith(str(tmp_path / "default"))

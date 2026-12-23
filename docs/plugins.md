@@ -173,7 +173,8 @@ They can be used in commands and events, but not in `setup()` and not in functio
 
 A **book** is a dictionary: `id`, `title`, `authors`, `series`, `number`, `year`, `lang`, `publisher`, `isbn`, `genres`,
 `annotation`, `tags`, `rating` (0-5), `status` (`new`, `reading`, `finished`, `paused`), `note`, `percent`, `added`,
-`opened`, `formats`, `files`. A **note** has `id`, `kind` (`highlight`, `comment`, `bookmark`), `text`, `comment`,
+`opened`, `formats`, `files`, `assessment` (the opinion of an AI kept in the card, a dictionary that is empty if there
+is none: `score` 1-10, `fame` 1-5, `age`, `verdict`, `summary`, `similar` and more; any key can be missing; API 2). A **note** has `id`, `kind` (`highlight`, `comment`, `bookmark`), `text`, `comment`,
 `color`, `chapter`, `percent`, `created`. They are copies: changing them changes nothing in the library.
 
 | `api.library` | |

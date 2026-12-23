@@ -6,7 +6,7 @@ from dorlib.library import Row, categories, filter_rows
 def row(id, title, authors="", tags="", genres="", series="", year="", rating=0, status="new", lang="", percent=0):
     search = "\n".join((title, authors, series, tags, genres)).casefold().replace("ё", "е")
     return Row(id, title, authors, authors, series, "", year, "epub", percent, status, rating, "", "", 0, 0,
-               search, tags, genres, lang, "", "", "", "", 0, "")
+               search, tags, genres, lang, "", "", "", "", 0, "", 0, 0, "")
 
 
 ROWS = [

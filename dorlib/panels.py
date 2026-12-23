@@ -1,6 +1,6 @@
 """The panels of the main screen: virtual libraries and tags on the left, the book on the right."""
 
-from . import library
+from . import ai, library
 from .card import FIELDS, STATUS_NAMES, shown, stars
 from .i18n import _, N_
 from .textutil import display_width
@@ -149,6 +149,8 @@ def draw_details(app, x, y, w, h):
             lines += [("", "text"), (_(label), "syn_com")]
             lines += [(text[a:b], "text") for a, b in wrap_ranges(text, w)]
         else:
+            if field == "ai":
+                text += ". " + ai.of_record(rec)["verdict"] if ai.of_record(rec).get("verdict") else ""
             if field == "series" and library.value(rec, "number"):
                 text += " #" + library.value(rec, "number")
             text = _(label) + ": " + text
