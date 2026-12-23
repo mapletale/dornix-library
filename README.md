@@ -48,7 +48,10 @@ on Windows.
 - **Virtual libraries** (Ctrl+L): a saved search, for example `tag:sf OR tag:fantasy`, that works as a library of
   its own.
 - **Panels:** tags, genres, authors, series and more on the left (from 100 columns, or press Tab), the selected book
-  on the right (from 130 columns).
+  on the right (from 130 columns): its tags are always in sight, the description scrolls, and a button opens the card.
+- **Every value is a filter:** click a tag, an author, a genre, a series, a year, a publisher, a rating or the score of the
+  AI, in the panels or in the card, and only such books stay on the list. The keyboard does the same: Tab and the arrows
+  in the panels, F in the card. Esc shows all the books again.
 - **Scanning** of folders with subfolders. The next scan reads only new and changed files.
   Damaged files do not stop it: they are listed at the end. DRM-protected books are listed with a
   `!` mark; the protection is not circumvented.
@@ -58,7 +61,8 @@ on Windows.
   `-status:finished`, `tag:none`, `tag:sf OR tag:fantasy`, brackets.
 - **The card:** title, authors, series, year, language, publisher, ISBN, genres, annotation, tags,
   rating, status, personal note. Your corrections are stored apart from the data of the file and
-  survive every scan. Mark several books to edit them at once.
+  survive every scan. Mark several books to edit them at once. It takes one, two or three columns, depending on the
+  width of the window, with the whole annotation and the whole opinion of the AI.
 - **Reading:** contents, search, go to page or percent, justified lines, page width. The place is
   remembered as a position in the text, so it survives any window size.
 - **Highlights** in six colors and **comments** on the selected text, on a paragraph or on the whole book; bookmarks
@@ -120,7 +124,7 @@ on Windows.
 | Ctrl+L | virtual libraries | | |
 | Ctrl+D | find facts online | | |
 | Ctrl+P, Ctrl+V | ask an AI chat, take its answer | | |
-| Tab | to the left panel and back | | |
+| Tab | to the left panel, the right panel and back | | |
 | Ctrl+N | notes of the book | | |
 | F10, Alt+X | menu, exit | | |
 

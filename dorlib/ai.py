@@ -422,6 +422,24 @@ def _wrap(text, width, indent=""):
     return out + ([cur] if cur.strip() else [])
 
 
+def sections(a):
+    """[(title, texts and lists of texts)]: the parts of an assessment that follow the strong and weak points."""
+    series = a.get("series", "") + (" #" + a["number"] if a.get("number") else "")
+    return [
+        (_("What it is about"), [a.get("summary")]),
+        (_("Who will like it"), [a.get("for_whom")]),
+        (_("Who had better skip it"), [a.get("not_for")]),
+        (_("How well known it is"), [a.get("fame_note"), a.get("awards", [])]),
+        (_("Age"), [a.get("age_note"), a.get("content_warnings", [])]),
+        (_("What to read next"), [[" - ".join(x for x in (b["title"], b.get("author")) if x)
+                                   + (": " + b["why"] if b.get("why") else "") for b in a.get("similar", [])]]),
+        (_("About the book"), [[t % v for t, v in (
+            (_("Original title: %s"), a.get("original_title")), (_("First published: %s"), a.get("first_published")),
+            (_("Series: %s"), series), (_("Genres: %s"), ", ".join(a.get("genres", []))),
+            (_("Tags: %s"), ", ".join(a.get("tags", [])))) if v]]),
+    ]
+
+
 def page(a, width):
     """The whole assessment as a text with headings."""
     out = []
@@ -439,20 +457,10 @@ def page(a, width):
     head += [_("age %d+") % a["age"]] if "age" in a else []
     head += [_(DIFFICULTY[a["difficulty"]])] if a.get("difficulty") else []
     part(_("In short"), ", ".join(head), a.get("verdict"))
-    part(_("What it is about"), a.get("summary"))
     part(_("Strong points"), a.get("strengths", []))
     part(_("Weak points"), a.get("weaknesses", []))
-    part(_("How well known it is"), a.get("fame_note"), a.get("awards", []))
-    part(_("Age"), a.get("age_note"), a.get("content_warnings", []))
-    part(_("Who will like it"), a.get("for_whom"))
-    part(_("Who had better skip it"), a.get("not_for"))
-    part(_("What to read next"), [" - ".join(x for x in (b["title"], b.get("author")) if x)
-                                  + (": " + b["why"] if b.get("why") else "") for b in a.get("similar", [])])
-    series = a.get("series", "") + (" #" + a["number"] if a.get("number") else "")
-    part(_("About the book"), [t % v for t, v in (
-        (_("Original title: %s"), a.get("original_title")), (_("First published: %s"), a.get("first_published")),
-        (_("Series: %s"), series), (_("Genres: %s"), ", ".join(a.get("genres", []))),
-        (_("Tags: %s"), ", ".join(a.get("tags", [])))) if v])
+    for title, texts in sections(a):
+        part(title, *texts)
     by = ", ".join(x for x in (a.get("model"), a.get("date")) if x)
     out += ["", *_wrap(_("This is the opinion of an AI, it can be wrong.") + (" " + by if by else ""), width)]
     return "\n".join(out)

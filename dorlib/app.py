@@ -12,14 +12,15 @@ import traceback
 
 from . import (__version__, ai, aidialogs, bookfolder, bookinfo, books, bridge, config, dlbook, keeping, library, notes,
                online, plugins, scan)
-from .card import Card, STATUS_NAMES, stars
+from .card import Card
 from .cursor import BookNotes, COLOR_NAMES
 from .external import open_with_system
 from .helptext import help_text
 from .i18n import _, N_, LANGUAGES, set_language, get_language
 from .keys import KeyReader
+from .layout import STATUS_NAMES, stars
 from .noteslist import NotesList
-from .panels import Browser, draw_details
+from .panels import Browser, Details
 from .reader import READER_KEYS, Reader
 from .registry import registry
 from .textutil import display_width
@@ -137,7 +138,8 @@ class App:
         self._click = (0, None)
         self._record = (None, None)
         self.browser = Browser(self)
-        self.focus = "list"     # or "browser"
+        self.details = Details(self)
+        self.focus = "list"     # or "browser", "details"
         self.menus = self._build_menus()
         self.plugins.bridge = bridge.Bridge(self)
         self.plugins.on_error = self._plugin_error
@@ -262,6 +264,17 @@ class App:
         self.query = query
         self._filter(select)
 
+    def apply_filter(self, query, add=False):
+        """Show only the books that match; the same filter once more shows all of them again.
+        add: one more condition, or take it back."""
+        if add and query in self.query:
+            query = " ".join(self.query.replace(query, " ").split())
+        elif add:
+            query = (self.query.rstrip() + " " + query).strip()
+        elif query == self.query:
+            query = ""
+        self.set_query(query)
+
     @property
     def row(self):
         return self.view[self.sel] if self.view else None
@@ -295,11 +308,13 @@ class App:
         self.fkey_y = H - 1 if self.cfg["fkey_bar"] else None
         self.status_y = H - 1 - (1 if self.cfg["fkey_bar"] else 0)
         left, right = self._panels(W)
+        if not right and self.focus == "details":
+            self.focus = "list"
         self.draw_list(left, W - left - right)
         if left:
             self.browser.draw(1, self.status_y - 1, left, self.focus == "browser")
         if right:
-            draw_details(self, W - right, 1, right, self.status_y - 1)
+            self.details.draw(W - right, 1, right, self.status_y - 1, self.focus == "details")
         self.left_w, self.right_x = left, W - right
         self.draw_status(W)
         if self.fkey_y is not None:
@@ -526,10 +541,11 @@ class App:
         if k == "Mouse":
             return self.on_mouse()
         if k in ("Tab", "S-Tab"):
-            self.focus = "list" if self.focus == "browser" else "browser"
+            order = ["list", "browser"] + (["details"] if self._panels(self.ui.size()[1])[1] else [])
+            self.focus = order[(order.index(self.focus) + (1 if k == "Tab" else -1)) % len(order)]
             return
-        if self.focus == "browser":
-            if self.browser.handle(k):
+        if self.focus != "list":
+            if (self.browser if self.focus == "browser" else self.details).handle(k):
                 return
             if k == "Esc" or len(k) == 1:       # typing belongs to the list
                 self.focus = "list"
@@ -575,8 +591,10 @@ class App:
                 self.browser.click(my)
             return
         if my and my < self.status_y and mx >= self.right_x:
-            if bs & CLICK:
-                self.cmd_card()
+            if bs & (curses.BUTTON4_PRESSED | _BUTTON5):
+                self.details.scroll(-3 if bs & curses.BUTTON4_PRESSED else 3)
+            elif bs & CLICK:
+                self.details.click(mx, my)
             return
         if bs & curses.BUTTON4_PRESSED:
             self.sel = max(0, self.sel - 3)
@@ -1054,8 +1072,12 @@ class App:
     # ================================================================ cards
     def cmd_card(self):
         ids = self.targets()
-        if ids and Card(self, ids).run() == "read":
+        what = Card(self, ids).run() if ids else None
+        if what == "read":
             self.read(ids[0])
+        elif what:
+            self.focus = "list"
+            self.set_query(what[1])
 
     def cmd_cover(self):
         rec = self.row and self.lib.get(self.row.id)

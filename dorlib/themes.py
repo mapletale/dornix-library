@@ -256,6 +256,9 @@ class Palette:
                     attr |= self.attrs.get(base, 0)
                 self.attrs["syn_" + role + suffix] = attr
 
+        # a value that works as a filter; without colors only the underline tells it
+        self.attrs["link"] = self.attrs["syn_key"] | (0 if has_color else curses.A_UNDERLINE)
+        self.attrs["sel_link"] = self.attrs["sel"] | curses.A_UNDERLINE
         for color, (fg, bg, fg8, bg8) in HIGHLIGHTS.items():
             if not has_color:
                 attr = _U

@@ -23,8 +23,14 @@ tag:none   series:any            the field is empty, is filled in
 -tag:sf          everything except;  tag:sf OR tag:fantasy;  ( )
 
 ## Tags and virtual libraries
-Tab              go to the panel with tags, authors, series, and back
+Tab              go to the panel with tags, authors, series, then to
+                 the panel of the book, and back
                  Enter - show only these books, Space - add a condition
+Click a tag, an author, a genre, a year, a score or any other colored
+value - in the panels and in the card - to see only such books.
+Click it once more in the panel, or press Esc, to see all of them.
+In the panel of the book: Up, Down, the wheel scroll the text, Left and
+Right choose a value or the button that opens the card.
 Ctrl+T           tags of the book, or of all the marked books
 Ctrl+L           virtual libraries: searches saved as libraries
 Ctrl+B, Ctrl+E   show or hide the panel with tags, the panel of the book
@@ -61,7 +67,9 @@ Book, Delete the file from disk, or after copying to the book folder.
 
 ## The card
 F4               the card of the book, or of all the marked books
+arrows, Tab      choose a field; PgUp, PgDn, the wheel scroll the card
 Enter            edit the field; scanning keeps your version
+F                show only the books with the same value of the field
 Del              go back to what the book file says
 F5               show the cover in another program
 F6, F7           status and rating, also for the marked books
@@ -164,8 +172,14 @@ tag:none   series:any            поле пустое, поле заполне�
 -tag:sf          всё, кроме;  tag:sf OR tag:fantasy;  ( )
 
 ## Теги и виртуальные библиотеки
-Tab              в панель с тегами, авторами, сериями и обратно
+Tab              в панель с тегами, авторами, сериями, затем
+                 в панель книги и обратно
                  Enter - только эти книги, пробел - добавить условие
+Щёлкните тег, автора, жанр, год, оценку или другое цветное значение
+в панелях или в карточке - останутся только такие книги. Ещё один
+щелчок в панели или Esc снова покажет все.
+В панели книги Вверх, Вниз и колесо прокручивают текст, Влево и Вправо
+выбирают значение или кнопку, которая открывает карточку.
 Ctrl+T           теги книги или сразу всех отмеченных
 Ctrl+L           виртуальные библиотеки: сохранённый запрос
 Ctrl+B, Ctrl+E   показать или скрыть панель тегов, панель книги
@@ -202,7 +216,9 @@ F3               добавить: FB2, EPUB, DOCX, ODT, HTML, MD, TXT, ZIP
 
 ## Карточка
 F4               карточка книги или сразу всех отмеченных книг
+стрелки, Tab     выбрать поле; PgUp, PgDn, колесо - прокрутка карточки
 Enter            изменить поле; при сканировании ваш вариант сохранится
+F                только книги с тем же значением этого поля
 Del              вернуть то, что записано в файле книги
 F5               показать обложку в другой программе
 F6, F7           статус и оценка, в том числе для отмеченных книг
@@ -305,8 +321,14 @@ tag:none   series:any            le champ est vide, est rempli
 -tag:sf          tout sauf ;  tag:sf OR tag:fantasy ;  ( )
 
 ## Étiquettes et bibliothèques virtuelles
-Tab              aller au panneau des étiquettes, auteurs, séries
-                 Entrée : ces livres seuls, Espace : ajouter
+Tab              aller au panneau des étiquettes, auteurs, séries,
+                 puis à celui du livre, et revenir
+                 Entrée - ces livres seulement, Espace - une condition
+Cliquez une étiquette, un auteur, un genre, une année, une note ou une
+autre valeur en couleur, dans les panneaux ou dans la fiche : seuls ces
+livres restent. Un second clic dans le panneau ou Échap les rend tous.
+Dans le panneau du livre, Haut, Bas et la molette font défiler ; Gauche
+et Droite choisissent une valeur ou le bouton qui ouvre la fiche.
 Ctrl+T           étiquettes du livre ou des livres marqués
 Ctrl+L           bibliothèques virtuelles : recherches enregistrées
 Ctrl+B, Ctrl+E   afficher ou cacher le panneau de gauche, de droite
@@ -343,7 +365,9 @@ question : Livre, Supprimer le fichier, ou après la copie d'un livre.
 
 ## La fiche
 F4               la fiche du livre, ou de tous les livres marqués
+flèches, Tab     choisir un champ ; PgPréc, PgSuiv, molette : défiler
 Entrée           modifier le champ ; l'analyse garde votre version
+F                seulement les livres qui ont la même valeur
 Suppr            revenir à ce que dit le fichier du livre
 F5               afficher la couverture dans un autre programme
 F6, F7           statut et note, aussi pour les livres marqués
