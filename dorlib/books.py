@@ -42,7 +42,7 @@ from .registry import registry
 BOOK_EXTS = (".fb2", ".fb2.zip", ".epub", ".docx", ".odt")       # always opened for reading
 # Bump when a change here can move paragraphs or characters: places in books are stored
 # together with this number and are looked up by their quote after it changes.
-PARSER_VERSION = 3
+PARSER_VERSION = 4
 TEXT_EXTS = (".txt", ".text", ".md", ".markdown", ".htm", ".html", ".xhtml")
 
 
@@ -338,6 +338,7 @@ def _bytes_io(data):
 
 
 # ---------------------------------------------------------------- FB2
+_SURROGATE = re.compile("[\ud800-\udfff]")
 _XML_ENC = re.compile(rb"""^\s*(?:\xef\xbb\xbf)?<\?xml[^>]*?encoding\s*=\s*["']([A-Za-z0-9_.:-]+)["']""")
 
 
@@ -372,6 +373,8 @@ def _xml_text(data):
 def _parse_xml(data, text=None):
     if text is None:
         text = _xml_text(data)
+    # a few bytes that are not text are no reason to refuse the whole book
+    text = _SURROGATE.sub("\ufffd", text)
     try:
         return ET.fromstring(text)
     except ET.ParseError:
@@ -488,7 +491,7 @@ def _fb2_as_html(text):
     text = re.sub(r"<(/?)(v|text-author)>", r"<\1p>", text)
     text = re.sub(r"<(/?)(stanza|epigraph|cite)>", r"<\1blockquote>", text)
     book = Book(title, author, fmt="fb2")
-    book.chapters = _items_to_chapters(html_items(text), 2)
+    book.chapters = _items_to_chapters(html_items(text, book.marks), 2)
     return book
 
 
@@ -796,6 +799,8 @@ class _HTMLBlocks(HTMLParser):
             self.buf.append("\x01")
 
     def handle_startendtag(self, tag, attrs):
+        if tag.lower() in _SKIP_TAGS:
+            return              # <title/> and <script src="x"/> have nothing inside: the page goes on after them
         self.handle_starttag(tag, attrs)
         if tag.lower() == "a":
             self._end_link()
@@ -1594,7 +1599,7 @@ def load_markdown(text):
     levels = sorted({lv for k, _t, lv, _i in items if k == "h"})
     split = levels[0] if levels else 1
     if len(levels) > 1 and sum(1 for k, _t, lv, _i in items if k == "h" and lv == split) == 1:
-        book.title = next(t for k, t, lv, _i in items if k == "h" and lv == split)
+        book.title = next(unmark(t) for k, t, lv, _i in items if k == "h" and lv == split)
         items = [it for it in items if not (it[0] == "h" and it[2] == split)]
         split = levels[1]
     book.chapters = _items_to_chapters(items, split)

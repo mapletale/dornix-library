@@ -341,3 +341,36 @@ def test_markdown_keeps_what_is_literal():
         assert [b[1] for b in books.load("x.md", ("# T\n\n" + text).encode()).chapters[0].blocks] == [plain]
     book = books.load("x.md", b"# T\n\n[text][A] and [b][]\n\n[a]: http://x.org 'Title'\n[B]: <y>\n\nend")
     assert [b[1] for b in book.chapters[0].blocks] == ["text and b", "end"]
+
+
+# ---------------------------------------------------------------- nothing is lost
+@pytest.mark.parametrize("empty", ["<title/>", '<script src="x.js"/>', "<style/>", '<SCRIPT src="x.js" />'])
+def test_a_page_goes_on_after_an_empty_tag_in_its_head(empty):
+    files = dict(EPUB_FILES)
+    page = files["OEBPS/text/ch1.xhtml"]
+    files["OEBPS/text/ch1.xhtml"] = page.replace("<title>x</title>", empty)
+    assert files["OEBPS/text/ch1.xhtml"] != page
+    whole, b = (books.load("tale.epub", data=zbytes(f)) for f in (EPUB_FILES, files))
+    assert [(c.title, c.blocks) for c in b.chapters] == [(c.title, c.blocks) for c in whole.chapters]
+
+
+def test_an_empty_tag_in_the_text_hides_nothing():
+    b = books.load("p.html", data=b"<body><p>one</p><object data='x'/><p>two</p><svg><title/><path/></svg><p>three</p></body>")
+    assert [t for _k, t in b.chapters[0].blocks] == ["one", "two", "three"]
+
+
+def test_a_few_broken_bytes_do_not_close_an_fb2():
+    data = FB2.replace("windows-1251", "utf-8").encode("utf-8")
+    at = data.index("Короткая глава.".encode("utf-8"))
+    b = books.load("a.fb2", data=data[:at] + b"\xd0 " + data[at:])
+    assert "\ufffd Короткая глава." in all_text(b)
+    assert len(b.chapters) == len(books.load("a.fb2", data=data).chapters)
+
+
+def test_no_inner_marks_are_left_in_the_text():
+    broken = "<FictionBook><body><section id='s'><title><p id='t'>One</p></title><p id='n'>Text <a href='#n'>1</a></p></body>"
+    b = books.load("a.fb2", data=broken.encode())
+    assert not any(books._MARK.search(t) for c in b.chapters for t in [c.title or ""] + [t for _k, t in c.blocks])
+    assert b.links
+    b = books.load("a.md", data=b"# Book[^1]\n\n## One\n\ntext\n\n[^1]: note\n")
+    assert b.title == "Book[1]"
