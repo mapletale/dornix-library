@@ -149,3 +149,13 @@ def test_any_damage_is_a_book_error():
                     fn("a.epub", bad)
                 except books.BookError as e:
                     assert str(e)
+
+
+def test_a_cover_with_a_spoiled_end_is_shown():
+    from dorlib import bookinfo
+    data = fb2()
+    at = data.index(b"</binary>")
+    for cut in (1, 2, 3, 5):
+        found = bookinfo.cover("a.fb2", data[:at - cut] + data[at:])
+        assert found and found[0] == "png" and PNG.startswith(found[1][:-2])
+    assert bookinfo.cover("a.fb2", data) == ("png", PNG)

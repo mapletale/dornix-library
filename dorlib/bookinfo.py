@@ -277,7 +277,11 @@ def _fb2_cover(data):
         return None
     rx = rb"<binary\b(?=[^>]*\bid\s*=\s*[\"']" + re.escape(ref.encode("utf-8")) + rb"[\"'])[^>]*>(.*?)</binary>"
     m = re.search(rx, data, re.S)
-    return _image(base64.b64decode(m.group(1))) if m else None
+    if not m:
+        return None
+    digits = re.sub(rb"[^A-Za-z0-9+/]", b"", m.group(1))
+    digits = digits[:len(digits) - (len(digits) % 4 == 1)]      # a picture with a spoiled end can still be shown
+    return _image(base64.b64decode(digits + b"=" * (-len(digits) % 4)))
 
 
 # ---------------------------------------------------------------- EPUB

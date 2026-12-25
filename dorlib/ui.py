@@ -950,7 +950,7 @@ class LineEdit:
     def handle(self, k):
         t, p = self.text, self.pos
         if isinstance(k, tuple) and k[0] == "Paste":
-            ins = k[1].split("\n")[0]
+            ins = " ".join(line.strip() for line in k[1].split("\n") if line.strip()) if "\n" in k[1] else k[1]
             if self.fresh:
                 t, p = "", 0
             self.text = t[:p] + ins + t[p:]
